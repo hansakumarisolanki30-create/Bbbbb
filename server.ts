@@ -22,6 +22,7 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 const DATA_DIR = path.resolve(__dirname, 'data');
 const AUTO_DIGEST_FILE = path.resolve(DATA_DIR, 'auto-digest.json');
+const AUTOPILOT_CONFIG_FILE = path.resolve(DATA_DIR, 'autopilot-config.json');
 
 interface ServerPlan {
   id: string;
@@ -80,6 +81,188 @@ interface StoredDigestPayload {
   lastGeneratedDate: string | null;
   lastUpdatedIso: string | null;
   articles: unknown[];
+}
+
+type AutopilotProvider = 'openai' | 'auto' | 'gemini';
+type AutopilotDetailLevel = 'standard' | 'detailed' | 'comprehensive';
+type AccessTierValue = 'admin' | 'both' | 'free' | 'locked';
+
+interface AutopilotRunLog {
+  id: string;
+  timestamp: string;
+  dateIst: string;
+  provider: string;
+  model: string;
+  trigger: 'scheduled' | 'manual' | 'startup';
+  status: 'success' | 'error';
+  articlesGenerated: number;
+  detailLevel: AutopilotDetailLevel;
+  message: string;
+}
+
+interface AutopilotConfig {
+  enabled: boolean;
+  provider: AutopilotProvider;
+  articlesPerDay: number;
+  detailLevel: AutopilotDetailLevel;
+  focusTopics: string[];
+  scheduleTimeIst: string;
+  defaultAccessTier: AccessTierValue;
+  autoAnnouncementDraft: boolean;
+  customInstructions: string;
+  lastRunIso: string | null;
+  lastRunDate: string | null;
+  lastRunStatus: 'idle' | 'success' | 'error';
+  lastRunProvider: string | null;
+  lastRunCount: number;
+  lastRunSummary: string | null;
+  runHistory: AutopilotRunLog[];
+}
+
+const DEFAULT_FOCUS_TOPICS = [
+  'gujarat',
+  'national',
+  'schemes',
+  'polity',
+  'economy',
+  'science',
+  'international',
+];
+
+const VALID_ACCESS_TIERS = new Set<AccessTierValue>(['admin', 'both', 'free', 'locked']);
+
+function createDefaultAutopilotConfig(): AutopilotConfig {
+  return {
+    enabled: true,
+    provider: 'openai',
+    articlesPerDay: 3,
+    detailLevel: 'detailed',
+    focusTopics: [...DEFAULT_FOCUS_TOPICS],
+    scheduleTimeIst: '06:00',
+    defaultAccessTier: 'both',
+    autoAnnouncementDraft: true,
+    customInstructions:
+      'Write in clear exam-focused Gujarati and English for GPSC Class 1-2, DySO, STI, GSSSB CCE, Police & Talati. Include dates, ministries, Gujarat angle, constitutional articles/acts where relevant, and realistic practice MCQs.',
+    lastRunIso: null,
+    lastRunDate: null,
+    lastRunStatus: 'idle',
+    lastRunProvider: null,
+    lastRunCount: 0,
+    lastRunSummary: null,
+    runHistory: [],
+  };
+}
+
+function readAutopilotConfig(): AutopilotConfig {
+  const defaults = createDefaultAutopilotConfig();
+  try {
+    if (!AUTOPILOT_CONFIG_FILE.startsWith(DATA_DIR + path.sep)) return defaults;
+    if (!fs.existsSync(AUTOPILOT_CONFIG_FILE)) return defaults;
+    const raw = fs.readFileSync(AUTOPILOT_CONFIG_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<AutopilotConfig>;
+    return {
+      ...defaults,
+      ...sanitizeAutopilotConfigPatch(parsed, defaults),
+      lastRunIso: typeof parsed.lastRunIso === 'string' ? parsed.lastRunIso : null,
+      lastRunDate: typeof parsed.lastRunDate === 'string' ? parsed.lastRunDate : null,
+      lastRunStatus:
+        parsed.lastRunStatus === 'success' || parsed.lastRunStatus === 'error'
+          ? parsed.lastRunStatus
+          : 'idle',
+      lastRunProvider: typeof parsed.lastRunProvider === 'string' ? parsed.lastRunProvider : null,
+      lastRunCount: Number.isFinite(Number(parsed.lastRunCount)) ? Number(parsed.lastRunCount) : 0,
+      lastRunSummary: typeof parsed.lastRunSummary === 'string' ? parsed.lastRunSummary : null,
+      runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory.slice(0, 15) : [],
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function sanitizeAutopilotConfigPatch(
+  patch: Partial<AutopilotConfig>,
+  current: AutopilotConfig,
+): Partial<AutopilotConfig> {
+  const out: Partial<AutopilotConfig> = {};
+  if (typeof patch.enabled === 'boolean') out.enabled = patch.enabled;
+  if (patch.provider === 'openai' || patch.provider === 'auto' || patch.provider === 'gemini') {
+    out.provider = patch.provider;
+  }
+  if (patch.articlesPerDay !== undefined) {
+    const n = Math.round(Number(patch.articlesPerDay));
+    if (Number.isFinite(n)) out.articlesPerDay = Math.max(1, Math.min(6, n));
+  }
+  if (
+    patch.detailLevel === 'standard' ||
+    patch.detailLevel === 'detailed' ||
+    patch.detailLevel === 'comprehensive'
+  ) {
+    out.detailLevel = patch.detailLevel;
+  }
+  if (Array.isArray(patch.focusTopics)) {
+    const valid = patch.focusTopics
+      .filter((t): t is string => typeof t === 'string' && VALID_TOPICS.has(t));
+    if (valid.length > 0) out.focusTopics = Array.from(new Set(valid)).slice(0, 12);
+  }
+  if (typeof patch.scheduleTimeIst === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.scheduleTimeIst.trim())) {
+    out.scheduleTimeIst = patch.scheduleTimeIst.trim();
+  }
+  if (typeof patch.defaultAccessTier === 'string' && VALID_ACCESS_TIERS.has(patch.defaultAccessTier as AccessTierValue)) {
+    out.defaultAccessTier = patch.defaultAccessTier as AccessTierValue;
+  }
+  if (typeof patch.autoAnnouncementDraft === 'boolean') {
+    out.autoAnnouncementDraft = patch.autoAnnouncementDraft;
+  }
+  if (typeof patch.customInstructions === 'string') {
+    out.customInstructions = patch.customInstructions.trim().slice(0, 1200);
+  }
+  // Keep unused warning quiet while keeping signature symmetric
+  void current;
+  return out;
+}
+
+function writeAutopilotConfig(config: AutopilotConfig): void {
+  if (!AUTOPILOT_CONFIG_FILE.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('Invalid autopilot config path');
+  }
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(AUTOPILOT_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
+}
+
+function getCurrentIstMinutes(): number {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const [hh, mm] = formatter.format(new Date()).split(':').map(Number);
+  return (hh || 0) * 60 + (mm || 0);
+}
+
+function isPastScheduledIstTime(scheduleTimeIst: string): boolean {
+  const [hh, mm] = scheduleTimeIst.split(':').map(Number);
+  const targetMinutes = (hh || 0) * 60 + (mm || 0);
+  return getCurrentIstMinutes() >= targetMinutes;
+}
+
+function appendRunLog(config: AutopilotConfig, entry: AutopilotRunLog): AutopilotConfig {
+  const updated: AutopilotConfig = {
+    ...config,
+    lastRunIso: entry.timestamp,
+    lastRunDate: entry.dateIst,
+    lastRunStatus: entry.status,
+    lastRunProvider: `${entry.provider} (${entry.model})`,
+    lastRunCount: entry.articlesGenerated,
+    lastRunSummary: redactSensitiveText(entry.message),
+    runHistory: [{ ...entry, message: redactSensitiveText(entry.message) }, ...config.runHistory].slice(0, 15),
+  };
+  try {
+    writeAutopilotConfig(updated);
+  } catch (err) {
+    console.warn('[Autopilot] Could not write config log:', err instanceof Error ? err.message : err);
+  }
+  return updated;
 }
 
 function getTodayIstDate(): string {
@@ -171,7 +354,19 @@ function writeStoredDigest(payload: StoredDigestPayload): void {
   fs.writeFileSync(AUTO_DIGEST_FILE, JSON.stringify(payload, null, 2), 'utf8');
 }
 
-function sanitizeArticleCandidate(raw: any, isoDate: string, idx: number) {
+function sanitizeArticleCandidate(
+  raw: any,
+  isoDate: string,
+  idx: number,
+  options?: { detailLevel?: AutopilotDetailLevel; defaultAccessTier?: AccessTierValue; generatedBy?: string },
+) {
+  const detailLevel = options?.detailLevel ?? 'detailed';
+  const defaultAccessTier = options?.defaultAccessTier ?? 'both';
+  const maxKeyFacts = detailLevel === 'comprehensive' ? 6 : detailLevel === 'detailed' ? 5 : 4;
+  const maxSections = detailLevel === 'comprehensive' ? 4 : detailLevel === 'detailed' ? 3 : 2;
+  const maxExamPoints = detailLevel === 'comprehensive' ? 7 : detailLevel === 'detailed' ? 6 : 4;
+  const maxMcqs = detailLevel === 'comprehensive' ? 4 : detailLevel === 'detailed' ? 3 : 2;
+
   const dates = formatDisplayDate(isoDate);
   const topicId = VALID_TOPICS.has(raw?.topicId) ? raw.topicId : 'national';
   const examIds = Array.isArray(raw?.examIds)
@@ -189,11 +384,14 @@ function sanitizeArticleCandidate(raw: any, isoDate: string, idx: number) {
     ['#1E3A8A', '#1D4ED8'],
     ['#0F766E', '#115E59'],
     ['#B45309', '#78350F'],
+    ['#4338CA', '#312E81'],
+    ['#047857', '#064E3B'],
+    ['#9F1239', '#881337'],
   ];
   const [from, to] = gradients[idx % gradients.length];
 
   const mcqs = Array.isArray(raw?.mcqs)
-    ? raw.mcqs.slice(0, 2).map((q: any, qIdx: number) => ({
+    ? raw.mcqs.slice(0, maxMcqs).map((q: any, qIdx: number) => ({
         id: `auto-mcq-${isoDate}-${idx + 1}-${qIdx + 1}`,
         articleId: `auto-${isoDate}-${idx + 1}`,
         question: {
@@ -222,6 +420,33 @@ function sanitizeArticleCandidate(raw: any, isoDate: string, idx: number) {
       }))
     : [];
 
+  const normalizedScope =
+    raw?.scope === 'gujarat' || raw?.scope === 'state'
+      ? 'state'
+      : raw?.scope === 'international'
+        ? 'international'
+        : 'national';
+
+  const storySections = Array.isArray(raw?.story)
+    ? raw.story.slice(0, maxSections).map((sec: any) => ({
+        heading: { gu: String(sec?.heading?.gu || ''), en: String(sec?.heading?.en || '') },
+        paragraphs: Array.isArray(sec?.paragraphs)
+          ? sec.paragraphs.map((p: any) => ({
+              gu: String(p?.gu || ''),
+              en: String(p?.en || ''),
+            }))
+          : [],
+        ...(Array.isArray(sec?.bullets) && sec.bullets.length > 0
+          ? {
+              bullets: sec.bullets.slice(0, 6).map((b: any) => ({
+                gu: String(b?.gu || ''),
+                en: String(b?.en || ''),
+              })),
+            }
+          : {}),
+      }))
+    : [];
+
   return {
     id: `auto-${isoDate}-${idx + 1}`,
     slug: `${slugBase}-${isoDate}`,
@@ -232,17 +457,28 @@ function sanitizeArticleCandidate(raw: any, isoDate: string, idx: number) {
     examIds: safeExamIds,
     isImp: Boolean(raw?.isImp ?? true),
     forYouRank: 98 - idx,
-    readMinutes: 3,
-    scope:
-      raw?.scope === 'gujarat' || raw?.scope === 'international' ? raw.scope : 'national',
+    readMinutes: detailLevel === 'comprehensive' ? 6 : detailLevel === 'detailed' ? 5 : 3,
+    scope: normalizedScope,
+    accessTier: defaultAccessTier,
+    isAdminAdded: defaultAccessTier === 'locked' || defaultAccessTier === 'admin',
     sourceNote: {
-      gu: String(raw?.sourceNote?.gu || 'સત્તાવાર PIB અને સમાચાર સ્ત્રોત'),
-      en: String(raw?.sourceNote?.en || 'Official PIB & Verified News Releases'),
+      gu: String(
+        raw?.sourceNote?.gu ||
+          (options?.generatedBy === 'openai'
+            ? 'સત્તાવાર સ્ત્રોત • ChatGPT ઓટો વિશ્લેષણ'
+            : 'સત્તાવાર PIB અને સમાચાર સ્ત્રોત'),
+      ),
+      en: String(
+        raw?.sourceNote?.en ||
+          (options?.generatedBy === 'openai'
+            ? 'Official Sources • ChatGPT Autopilot Analysis'
+            : 'Official PIB & Verified News Releases'),
+      ),
     },
     visualTheme: {
       badgeText: {
-        gu: String(raw?.visualTheme?.badgeText?.gu || 'દૈનિક અપડેટ'),
-        en: String(raw?.visualTheme?.badgeText?.en || 'Daily Update'),
+        gu: String(raw?.visualTheme?.badgeText?.gu || 'દૈનિક વિગતવાર'),
+        en: String(raw?.visualTheme?.badgeText?.en || 'Daily Detailed'),
       },
       highlightValue: String(raw?.visualTheme?.highlightValue || dates.short.slice(0, 6)),
       subCaption: {
@@ -261,7 +497,7 @@ function sanitizeArticleCandidate(raw: any, isoDate: string, idx: number) {
       en: String(raw?.inShort?.en || ''),
     },
     keyFacts: Array.isArray(raw?.keyFacts)
-      ? raw.keyFacts.slice(0, 4).map((kf: any) => ({
+      ? raw.keyFacts.slice(0, maxKeyFacts).map((kf: any) => ({
           term: { gu: String(kf?.term?.gu || ''), en: String(kf?.term?.en || '') },
           definition: {
             gu: String(kf?.definition?.gu || ''),
@@ -269,26 +505,16 @@ function sanitizeArticleCandidate(raw: any, isoDate: string, idx: number) {
           },
         }))
       : [],
-    story: Array.isArray(raw?.story)
-      ? raw.story.slice(0, 2).map((sec: any) => ({
-          heading: { gu: String(sec?.heading?.gu || ''), en: String(sec?.heading?.en || '') },
-          paragraphs: Array.isArray(sec?.paragraphs)
-            ? sec.paragraphs.map((p: any) => ({
-                gu: String(p?.gu || ''),
-                en: String(p?.en || ''),
-              }))
-            : [],
-        }))
-      : [],
+    story: storySections,
     examPoints: Array.isArray(raw?.examPoints)
-      ? raw.examPoints.slice(0, 4).map((pt: any) => ({
+      ? raw.examPoints.slice(0, maxExamPoints).map((pt: any) => ({
           gu: String(pt?.gu || ''),
           en: String(pt?.en || ''),
         }))
       : [],
     mcqs,
     hashtags: Array.isArray(raw?.hashtags)
-      ? raw.hashtags.slice(0, 4).map((h: unknown) => String(h))
+      ? raw.hashtags.slice(0, 5).map((h: unknown) => String(h))
       : ['#CurrentAffairs', '#GPSC', '#BharatGyanPath'],
   };
 }
@@ -463,23 +689,67 @@ const DAILY_DIGEST_SCHEMA = {
   required: ['articles'],
 };
 
+function buildDetailedDigestPrompt(
+  todayIst: string,
+  config: AutopilotConfig,
+  useSearchTool: boolean,
+): string {
+  const count = config.articlesPerDay;
+  const focusList = config.focusTopics.join(', ');
+  const depthGuide =
+    config.detailLevel === 'comprehensive'
+      ? 'VERY IN-DEPTH: 5-6 keyFacts, 3-4 story sections (each with 2 rich paragraphs + 3-4 bullets), 6-7 crisp examPoints, and 4 challenging GPSC/UPSC-level MCQs with detailed explanations.'
+      : config.detailLevel === 'detailed'
+        ? 'IN-DETAIL: 4-5 keyFacts, 2-3 story sections (each with rich paragraphs + 2-3 bullets), 5-6 examPoints, and 3 exam-ready MCQs with clear explanations.'
+        : 'STANDARD: 3-4 keyFacts, 2 story sections, 4 examPoints, and 2 MCQs with explanations.';
+  const adminNote = config.customInstructions
+    ? `\nAdmin Custom Editorial Instructions:\n${config.customInstructions}`
+    : '';
+
+  return `${useSearchTool ? 'Search for today\'s' : 'Prepare'} (${todayIst}) high-yield Indian and Gujarat current affairs news relevant for GPSC, UPSC, GSSSB, Police, Talati, and SSC competitive exams.
+Focus strongly on these topics: ${focusList}.
+Generate EXACTLY ${count} authentic, bilingual (Gujarati "gu" AND English "en") current affairs articles dated ${todayIst}.
+Depth requirement: ${depthGuide}
+Every article MUST have non-empty Gujarati (gu) and English (en) text, accurate facts, constitutional/statutory/Gujarat context where relevant, and MCQs with 4 options {gu,en}, correctIndex (0-3), and explanation {gu,en}.
+Valid topicId values: gujarat, awards, indices, schemes, polity, economy, science, defence, environment, sports, culture, national, international, persons, days, other.
+Valid scope values: "state" (for Gujarat), "national", "international".
+Valid examIds values: UPSC_CSE, GPSC_CLASS_1_2, GPSC_DYSO, GPSC_STI, GPSC_RFO_ACF, GSSSB_CCE, GPRB_POLICE, FOREST_GUARD, TALATI, JR_CLERK, REVENUE_TALATI, MUNICIPAL, MPHW_FHW, GRAM_SEVAK, RRB_NTPC, RAILWAY, SSC_CHSL.${adminNote}
+
+Return ONLY valid JSON matching:
+{
+  "articles": [
+    {
+      "slug": "short-english-slug",
+      "topicId": "gujarat",
+      "examIds": ["GPSC_CLASS_1_2", "GPSC_DYSO", "GSSSB_CCE"],
+      "isImp": true,
+      "scope": "state",
+      "sourceNote": { "gu": "...", "en": "..." },
+      "visualTheme": {
+        "badgeText": { "gu": "...", "en": "..." },
+        "highlightValue": "SHORT",
+        "subCaption": { "gu": "...", "en": "..." }
+      },
+      "title": { "gu": "...", "en": "..." },
+      "inShort": { "gu": "2-3 sentence summary", "en": "2-3 sentence summary" },
+      "keyFacts": [{ "term": { "gu": "...", "en": "..." }, "definition": { "gu": "...", "en": "..." } }],
+      "story": [{ "heading": { "gu": "...", "en": "..." }, "paragraphs": [{ "gu": "...", "en": "..." }], "bullets": [{ "gu": "...", "en": "..." }] }],
+      "examPoints": [{ "gu": "...", "en": "..." }],
+      "mcqs": [{ "question": { "gu": "...", "en": "..." }, "options": [{ "gu": "...", "en": "..." }, { "gu": "...", "en": "..." }, { "gu": "...", "en": "..." }, { "gu": "...", "en": "..." }], "correctIndex": 0, "explanation": { "gu": "...", "en": "..." } }],
+      "hashtags": ["#CurrentAffairs", "#GPSC"]
+    }
+  ]
+}`;
+}
+
 async function runDigestInteraction(
   ai: GoogleGenAI,
   todayIst: string,
   model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
   useSearchTool: boolean,
+  config: AutopilotConfig,
 ) {
-  const prompt = useSearchTool
-    ? `Search for today's (${todayIst}) or latest verified official Indian and Gujarat current affairs news relevant for GPSC, UPSC, GSSSB, and Police competitive exams (government schemes, appointments, RBI/economy, science/ISRO, defence, Gujarat state initiatives, awards, sports).
-Generate 3 authentic bilingual (Gujarati and English) current affairs articles for ${todayIst}.
-Every article MUST have non-empty Gujarati (gu) and English (en) text, accurate key facts, exam points, and 1-2 practice MCQs with 4 options and explanation.
-Valid topicId values: gujarat, awards, indices, schemes, polity, economy, science, defence, environment, sports, culture, national, international, persons, days, other.
-Valid examIds values: UPSC_CSE, GPSC_CLASS_1_2, GPSC_DYSO, GPSC_STI, GPSC_RFO_ACF, GSSSB_CCE, GPRB_POLICE, FOREST_GUARD, TALATI, JR_CLERK, REVENUE_TALATI, MUNICIPAL, MPHW_FHW, GRAM_SEVAK, RRB_NTPC, RAILWAY, SSC_CHSL.`
-    : `Prepare 3 high-yield bilingual (Gujarati and English) Indian and Gujarat current affairs study briefs for competitive exams (GPSC Class 1-2, UPSC, DySO, STI, GSSSB CCE, Police, Talati) dated ${todayIst}.
-Focus on major Indian governance, Gujarat state initiatives, economy/RBI, science/ISRO, environment, polity, and national schemes.
-Every article MUST have non-empty Gujarati (gu) and English (en) text, accurate key facts, exam points, and 1-2 practice MCQs with 4 options and explanation.
-Valid topicId values: gujarat, awards, indices, schemes, polity, economy, science, defence, environment, sports, culture, national, international, persons, days, other.
-Valid examIds values: UPSC_CSE, GPSC_CLASS_1_2, GPSC_DYSO, GPSC_STI, GPSC_RFO_ACF, GSSSB_CCE, GPRB_POLICE, FOREST_GUARD, TALATI, JR_CLERK, REVENUE_TALATI, MUNICIPAL, MPHW_FHW, GRAM_SEVAK, RRB_NTPC, RAILWAY, SSC_CHSL.`;
+  const prompt = buildDetailedDigestPrompt(todayIst, config, useSearchTool);
 
   return ai.interactions.create({
     model,
@@ -494,13 +764,143 @@ Valid examIds values: UPSC_CSE, GPSC_CLASS_1_2, GPSC_DYSO, GPSC_STI, GPSC_RFO_AC
   });
 }
 
+function getConfiguredOpenAiModel(): string {
+  const raw = process.env.OPENAI_MODEL?.trim() || '';
+  return /^[a-zA-Z0-9._\-]{3,60}$/.test(raw) ? raw : 'gpt-4o-mini';
+}
+
+async function runOpenAiDigestBatch(
+  todayIst: string,
+  config: AutopilotConfig,
+): Promise<{ ok: true; articles: any[]; model: string } | { ok: false; error: GeminiErrorSummary; model: string }> {
+  const openAiKey = process.env.OPENAI_API_KEY?.trim() || '';
+  const model = getConfiguredOpenAiModel();
+  if (!openAiKey || openAiKey === 'MY_OPENAI_API_KEY') {
+    return {
+      ok: false,
+      model,
+      error: {
+        status: 503,
+        code: 'OPENAI_KEY_MISSING',
+        message: 'OPENAI_API_KEY is not configured in server Secrets yet.',
+      },
+    };
+  }
+
+  const prompt = buildDetailedDigestPrompt(todayIst, config, false);
+  const systemMsg =
+    'You are the Chief Editor and automated Current Affairs engine for BharatGyanPath, a premier Gujarati + English competitive exam platform (GPSC, UPSC, GSSSB, Police, Talati). Always return strictly valid JSON with rich, accurate, well-structured bilingual (gu and en) exam content.';
+
+  let lastError: GeminiErrorSummary = {
+    status: 502,
+    code: 'OPENAI_ERROR',
+    message: 'ChatGPT did not return valid digest articles.',
+  };
+
+  for (let retry = 0; retry < 2; retry++) {
+    try {
+      if (retry > 0) await new Promise((r) => setTimeout(r, 800));
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openAiKey}`,
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(90_000),
+        body: JSON.stringify({
+          model,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: systemMsg },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+
+      const rawBody = await res.text();
+      if (!res.ok) {
+        let msg = `OpenAI HTTP ${res.status}`;
+        try {
+          const parsedErr = JSON.parse(rawBody);
+          msg = redactSensitiveText(parsedErr?.error?.message || msg);
+        } catch {
+          msg = redactSensitiveText(rawBody.slice(0, 200) || msg);
+        }
+        lastError = { status: res.status, code: `OPENAI_${res.status}`, message: msg };
+        if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+          break;
+        }
+        continue;
+      }
+
+      const wrapper = JSON.parse(rawBody) as {
+        choices?: Array<{ message?: { content?: string; refusal?: string } }>;
+      };
+      const firstMsg = wrapper?.choices?.[0]?.message;
+      if (firstMsg?.refusal) {
+        lastError = { status: 422, code: 'OPENAI_REFUSAL', message: redactSensitiveText(firstMsg.refusal) };
+        break;
+      }
+      const contentText = typeof firstMsg?.content === 'string' ? firstMsg.content.trim() : '';
+      const parsed = parseJsonResponseText(contentText);
+      const generated = (parsed.articles ?? [])
+        .slice(0, config.articlesPerDay)
+        .map((item, idx) =>
+          sanitizeArticleCandidate(item, todayIst, idx, {
+            detailLevel: config.detailLevel,
+            defaultAccessTier: config.defaultAccessTier,
+            generatedBy: 'openai',
+          }),
+        )
+        .filter((a) => a.title.en.length > 0 && a.title.gu.length > 0);
+
+      if (generated.length > 0) {
+        return { ok: true, articles: generated, model };
+      }
+
+      lastError = {
+        status: 502,
+        code: 'OPENAI_EMPTY_ARTICLES',
+        message: 'ChatGPT response contained no valid bilingual articles.',
+      };
+    } catch (err) {
+      lastError = {
+        status: err instanceof Error && err.name === 'TimeoutError' ? 504 : 502,
+        code: 'OPENAI_NETWORK_ERROR',
+        message: redactSensitiveText(err instanceof Error ? err.message : 'Network error calling OpenAI.'),
+      };
+    }
+  }
+
+  return { ok: false, error: lastError, model };
+}
+
 async function ensureDailyDigest(
   forceRefresh = false,
-): Promise<StoredDigestPayload & { errorSummary?: GeminiErrorSummary }> {
+  options?: { trigger?: 'scheduled' | 'manual' | 'startup'; overrideProvider?: AutopilotProvider },
+): Promise<
+  StoredDigestPayload & {
+    errorSummary?: GeminiErrorSummary;
+    generatedCount?: number;
+    providerUsed?: string;
+    modelUsed?: string;
+  }
+> {
+  const trigger = options?.trigger ?? 'scheduled';
   const todayIst = getTodayIstDate();
   const stored = readStoredDigest();
+  const config = readAutopilotConfig();
+  const effectiveProvider = options?.overrideProvider ?? config.provider;
+
+  if (!forceRefresh && !config.enabled) {
+    return stored;
+  }
 
   if (!forceRefresh && stored.lastGeneratedDate === todayIst && stored.articles.length > 0) {
+    return stored;
+  }
+
+  if (!forceRefresh && trigger === 'scheduled' && !isPastScheduledIstTime(config.scheduleTimeIst)) {
     return stored;
   }
 
@@ -512,53 +912,32 @@ async function ensureDailyDigest(
     return activeGenerationPromise;
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return stored;
+  const openAiKey = process.env.OPENAI_API_KEY?.trim() || '';
+  const hasOpenAi = Boolean(openAiKey && openAiKey !== 'MY_OPENAI_API_KEY');
+  const geminiKey = process.env.GEMINI_API_KEY?.trim() || '';
+  const hasGemini = Boolean(geminiKey && geminiKey !== 'MY_GEMINI_API_KEY');
+
+  if (!hasOpenAi && !hasGemini) {
+    return {
+      ...stored,
+      errorSummary: {
+        status: 503,
+        code: 'AI_KEYS_MISSING',
+        message: 'Neither OPENAI_API_KEY nor GEMINI_API_KEY is configured in server Secrets.',
+      },
+    };
   }
 
   activeGenerationPromise = (async () => {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-
-    const attempts: Array<{
-      model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
-      useSearch: boolean;
-    }> = [
-      ...(Date.now() >= searchCooldownUntilMs
-        ? [{ model: 'gemini-4-hydrogen' as const, useSearch: true }]
-        : []),
-      { model: 'gemini-4-hydrogen', useSearch: false },
-      { model: 'gemini-3.5-flash-lite', useSearch: false },
-    ];
-
     let lastErr: GeminiErrorSummary | null = null;
 
     try {
-      for (const attempt of attempts) {
-        try {
-          const interaction = await runDigestInteraction(
-            ai,
-            todayIst,
-            attempt.model,
-            attempt.useSearch,
-          );
-          const rawText = interaction.output_text?.trim() || '{"articles":[]}';
-          const parsed = parseJsonResponseText(rawText);
-          const generated = (parsed.articles ?? [])
-            .slice(0, 3)
-            .map((item, idx) => sanitizeArticleCandidate(item, todayIst, idx))
-            .filter((a) => a.title.en.length > 0 && a.title.gu.length > 0);
-
-          if (generated.length === 0) {
-            continue;
-          }
-
+      // 1) Try ChatGPT (OpenAI) first when provider is 'openai' or 'auto'
+      if ((effectiveProvider === 'openai' || effectiveProvider === 'auto') && hasOpenAi) {
+        const oaResult = await runOpenAiDigestBatch(todayIst, config);
+        if (oaResult.ok) {
           const priorArticles = (stored.articles as any[]).filter((a) => a?.date !== todayIst);
-          const merged = [...generated, ...priorArticles].slice(0, 180);
-
+          const merged = [...oaResult.articles, ...priorArticles].slice(0, 180);
           const nextPayload: StoredDigestPayload = {
             lastGeneratedDate: todayIst,
             lastUpdatedIso: new Date().toISOString(),
@@ -567,32 +946,178 @@ async function ensureDailyDigest(
           writeStoredDigest(nextPayload);
           cooldownUntilMs = 0;
           lastGenerationWarning = null;
-          return nextPayload;
-        } catch (err) {
-          lastErr = summarizeGeminiError(err);
-          if (attempt.useSearch && lastErr.status === 429) {
-            searchCooldownUntilMs = Date.now() + 6 * 60 * 60 * 1000;
-          }
-          // Do not keep retrying if the API key itself is invalid or unauthorized
-          if (lastErr.status === 400 || lastErr.status === 401 || lastErr.status === 403) {
-            break;
+          appendRunLog(config, {
+            id: `run_${Date.now().toString(36)}`,
+            timestamp: new Date().toISOString(),
+            dateIst: todayIst,
+            provider: 'openai',
+            model: oaResult.model,
+            trigger,
+            status: 'success',
+            articlesGenerated: oaResult.articles.length,
+            detailLevel: config.detailLevel,
+            message: `ChatGPT generated ${oaResult.articles.length} ${config.detailLevel} bilingual article(s) for ${todayIst}.`,
+          });
+          return {
+            ...nextPayload,
+            generatedCount: oaResult.articles.length,
+            providerUsed: 'openai',
+            modelUsed: oaResult.model,
+          };
+        }
+        lastErr = oaResult.error;
+        if (effectiveProvider === 'openai' && !forceRefresh) {
+          // Record error and cooldown when explicitly pinned to OpenAI
+          cooldownUntilMs = Date.now() + 60 * 60 * 1000;
+          lastGenerationWarning = `ChatGPT digest deferred (${lastErr.status}): ${lastErr.message}`;
+          appendRunLog(config, {
+            id: `run_${Date.now().toString(36)}`,
+            timestamp: new Date().toISOString(),
+            dateIst: todayIst,
+            provider: 'openai',
+            model: oaResult.model,
+            trigger,
+            status: 'error',
+            articlesGenerated: 0,
+            detailLevel: config.detailLevel,
+            message: lastErr.message,
+          });
+          return { ...stored, errorSummary: lastErr };
+        }
+        if (effectiveProvider === 'openai' && forceRefresh) {
+          appendRunLog(config, {
+            id: `run_${Date.now().toString(36)}`,
+            timestamp: new Date().toISOString(),
+            dateIst: todayIst,
+            provider: 'openai',
+            model: oaResult.model,
+            trigger,
+            status: 'error',
+            articlesGenerated: 0,
+            detailLevel: config.detailLevel,
+            message: lastErr.message,
+          });
+          return { ...stored, errorSummary: lastErr };
+        }
+      }
+
+      // 2) Gemini engine (for 'gemini' or fallback in 'auto')
+      if (hasGemini && (effectiveProvider === 'gemini' || effectiveProvider === 'auto')) {
+        const ai = new GoogleGenAI({
+          apiKey: geminiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+
+        const attempts: Array<{
+          model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
+          useSearch: boolean;
+        }> = [
+          ...(Date.now() >= searchCooldownUntilMs
+            ? [{ model: 'gemini-4-hydrogen' as const, useSearch: true }]
+            : []),
+          { model: 'gemini-4-hydrogen', useSearch: false },
+          { model: 'gemini-3.5-flash-lite', useSearch: false },
+        ];
+
+        for (const attempt of attempts) {
+          try {
+            const interaction = await runDigestInteraction(
+              ai,
+              todayIst,
+              attempt.model,
+              attempt.useSearch,
+              config,
+            );
+            const rawText = interaction.output_text?.trim() || '{"articles":[]}';
+            const parsed = parseJsonResponseText(rawText);
+            const generated = (parsed.articles ?? [])
+              .slice(0, config.articlesPerDay)
+              .map((item, idx) =>
+                sanitizeArticleCandidate(item, todayIst, idx, {
+                  detailLevel: config.detailLevel,
+                  defaultAccessTier: config.defaultAccessTier,
+                  generatedBy: 'gemini',
+                }),
+              )
+              .filter((a) => a.title.en.length > 0 && a.title.gu.length > 0);
+
+            if (generated.length === 0) {
+              continue;
+            }
+
+            const priorArticles = (stored.articles as any[]).filter((a) => a?.date !== todayIst);
+            const merged = [...generated, ...priorArticles].slice(0, 180);
+
+            const nextPayload: StoredDigestPayload = {
+              lastGeneratedDate: todayIst,
+              lastUpdatedIso: new Date().toISOString(),
+              articles: merged,
+            };
+            writeStoredDigest(nextPayload);
+            cooldownUntilMs = 0;
+            lastGenerationWarning = null;
+            appendRunLog(config, {
+              id: `run_${Date.now().toString(36)}`,
+              timestamp: new Date().toISOString(),
+              dateIst: todayIst,
+              provider: 'gemini',
+              model: attempt.model,
+              trigger,
+              status: 'success',
+              articlesGenerated: generated.length,
+              detailLevel: config.detailLevel,
+              message: `Gemini generated ${generated.length} ${config.detailLevel} bilingual article(s) for ${todayIst}.`,
+            });
+            return {
+              ...nextPayload,
+              generatedCount: generated.length,
+              providerUsed: 'gemini',
+              modelUsed: attempt.model,
+            };
+          } catch (err) {
+            lastErr = summarizeGeminiError(err);
+            if (attempt.useSearch && lastErr.status === 429) {
+              searchCooldownUntilMs = Date.now() + 6 * 60 * 60 * 1000;
+            }
+            if (lastErr.status === 400 || lastErr.status === 401 || lastErr.status === 403) {
+              break;
+            }
           }
         }
       }
 
-      if (lastErr) {
-        const isAuthOrQuota =
-          lastErr.status === 400 ||
-          lastErr.status === 401 ||
-          lastErr.status === 403 ||
-          lastErr.status === 429;
-        cooldownUntilMs = Date.now() + (isAuthOrQuota ? 60 * 60 * 1000 : 15 * 60 * 1000);
-        lastGenerationWarning = `Digest update deferred (${lastErr.status}): ${lastErr.message}`;
-        console.warn(`[AutoDigest] ${lastGenerationWarning}`);
-        return { ...stored, errorSummary: lastErr };
+      if (!lastErr) {
+        lastErr = {
+          status: 503,
+          code: 'OPENAI_KEY_MISSING',
+          message:
+            effectiveProvider === 'openai'
+              ? 'OPENAI_API_KEY is not configured in server Secrets yet.'
+              : 'No configured AI provider was available to generate today\'s digest.',
+        };
       }
 
-      return stored;
+      const isAuthOrQuota =
+        lastErr.status === 400 ||
+        lastErr.status === 401 ||
+        lastErr.status === 403 ||
+        lastErr.status === 429;
+      cooldownUntilMs = Date.now() + (isAuthOrQuota ? 60 * 60 * 1000 : 15 * 60 * 1000);
+      lastGenerationWarning = `Digest update deferred (${lastErr.status}): ${lastErr.message}`;
+      console.warn(`[AutoDigest] ${lastGenerationWarning}`);
+      appendRunLog(config, {
+        id: `run_${Date.now().toString(36)}`,
+        timestamp: new Date().toISOString(),
+        dateIst: todayIst,
+        provider: effectiveProvider,
+        model: effectiveProvider === 'openai' ? getConfiguredOpenAiModel() : 'gemini-4-hydrogen',
+        trigger,
+        status: 'error',
+        articlesGenerated: 0,
+        detailLevel: config.detailLevel,
+        message: lastErr.message,
+      });
+      return { ...stored, errorSummary: lastErr };
     } finally {
       activeGenerationPromise = null;
     }
@@ -984,6 +1509,162 @@ async function startServer() {
         model: getOpenAiModelName(),
         endpoint: 'https://api.openai.com/v1/chat/completions',
       },
+    });
+  });
+
+  // ChatGPT Autopilot Status & Config
+  app.get('/api/admin/autopilot/status', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const config = readAutopilotConfig();
+    const stored = readStoredDigest();
+    const todayIst = getTodayIstDate();
+    res.json({
+      config,
+      serverAi: {
+        openai: {
+          configured: isOpenAiKeyConfigured(),
+          model: getOpenAiModelName(),
+        },
+        gemini: {
+          configured: isGeminiKeyConfigured(),
+          model: 'gemini-4-hydrogen',
+        },
+      },
+      digestMeta: {
+        todayIst,
+        lastGeneratedDate: stored.lastGeneratedDate,
+        lastUpdatedIso: stored.lastUpdatedIso,
+        articleCount: stored.articles.length,
+        todayCount: (stored.articles as any[]).filter((a) => a?.date === todayIst).length,
+        generating: Boolean(activeGenerationPromise),
+        warning: lastGenerationWarning,
+      },
+    });
+  });
+
+  app.post('/api/admin/autopilot/config', (req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    try {
+      const current = readAutopilotConfig();
+      const patch = sanitizeAutopilotConfigPatch((req.body || {}) as Partial<AutopilotConfig>, current);
+      const updated: AutopilotConfig = { ...current, ...patch };
+      writeAutopilotConfig(updated);
+      res.json({ ok: true, config: updated });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save autopilot settings.' });
+    }
+  });
+
+  app.post('/api/admin/autopilot/run-now', async (req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    try {
+      const rawProvider = req.body?.provider;
+      const overrideProvider: AutopilotProvider | undefined =
+        rawProvider === 'openai' || rawProvider === 'auto' || rawProvider === 'gemini'
+          ? rawProvider
+          : undefined;
+      const payload = await ensureDailyDigest(true, {
+        trigger: 'manual',
+        overrideProvider,
+      });
+      if (payload.errorSummary) {
+        const httpStatus =
+          payload.errorSummary.status >= 400 && payload.errorSummary.status < 600
+            ? payload.errorSummary.status
+            : 502;
+        res.status(httpStatus).json({
+          error: payload.errorSummary.message,
+          code: payload.errorSummary.code,
+          config: readAutopilotConfig(),
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        todayIst: getTodayIstDate(),
+        lastGeneratedDate: payload.lastGeneratedDate,
+        lastUpdatedIso: payload.lastUpdatedIso,
+        generatedCount: payload.generatedCount ?? 0,
+        providerUsed: payload.providerUsed ?? 'openai',
+        modelUsed: payload.modelUsed ?? getOpenAiModelName(),
+        articles: payload.articles,
+        config: readAutopilotConfig(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: redactSensitiveText(err instanceof Error ? err.message : 'Autopilot run failed.') });
+    }
+  });
+
+  app.post('/api/admin/autopilot/generate-announcement', async (_req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const stored = readStoredDigest();
+    const todayIst = getTodayIstDate();
+    const todayArticles = (stored.articles as any[]).filter((a) => a?.date === todayIst);
+    const headlines = (todayArticles.length > 0 ? todayArticles : stored.articles)
+      .slice(0, 5)
+      .map((a: any) => a?.title?.gu || a?.title?.en || '')
+      .filter(Boolean);
+
+    if (headlines.length === 0) {
+      res.status(400).json({ error: 'No generated articles found yet. Run ChatGPT Auto-Pilot first.' });
+      return;
+    }
+
+    if (isOpenAiKeyConfigured()) {
+      try {
+        const oaRes = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.OPENAI_API_KEY!.trim()}`,
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(30_000),
+          body: JSON.stringify({
+            model: getOpenAiModelName(),
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Create ONE crisp Gujarati student announcement notification summarizing today\'s BharatGyanPath current affairs headlines. Return ONLY valid JSON: { "title": "short title max 60 chars", "message": "engaging Gujarati notification max 180 chars", "kind": "update" }',
+              },
+              {
+                role: 'user',
+                content: `Date: ${todayIst}\nHeadlines:\n${headlines.map((h, i) => `${i + 1}. ${h}`).join('\n')}`,
+              },
+            ],
+          }),
+        });
+        const raw = await oaRes.text();
+        if (oaRes.ok) {
+          const parsed = JSON.parse(raw) as { choices?: Array<{ message?: { content?: string } }> };
+          const obj = extractSafeJsonObject(parsed?.choices?.[0]?.message?.content || '') as {
+            title?: string;
+            message?: string;
+            kind?: string;
+          } | null;
+          if (obj?.title && obj?.message) {
+            res.json({
+              ok: true,
+              provider: 'openai',
+              title: String(obj.title).slice(0, 90),
+              message: String(obj.message).slice(0, 350),
+              kind: 'update',
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall through to deterministic headline summary below
+      }
+    }
+
+    res.json({
+      ok: true,
+      provider: 'headlines',
+      title: `આજના કરંટ અફેર્સ (${todayIst})`,
+      message: `${headlines.slice(0, 2).join(' • ')} — વિગતવાર નોટ્સ અને MCQs વાંચવા BharatGyanPath ખોલો!`,
+      kind: 'update',
     });
   });
 

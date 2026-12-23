@@ -16,6 +16,7 @@ import { LeftSidebar } from './components/LeftSidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { InfoModal, SignInModal } from './components/Modals';
 import { NotesCenter } from './components/NotesCenter';
+import { NotificationPermissionGate } from './components/NotificationPermissionGate';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { PlansView } from './components/PlansView';
 import { QuizCenter } from './components/QuizCenter';
@@ -66,6 +67,16 @@ import {
   computeTopicCounts,
   filterArticles,
 } from './utils/portalLogic';
+import {
+  getNotificationPermission,
+  NotificationPermissionState,
+  readNotifiedAnnouncementIds,
+  readNotifiedDigestDate,
+  requestNotificationPermission,
+  saveNotifiedAnnouncementIds,
+  saveNotifiedDigestDate,
+  showMobileNotification,
+} from './utils/mobileNotifications';
 
 const STORAGE_KEYS = {
   LANG: 'bgp_lang_v1',
@@ -141,7 +152,11 @@ export default function App() {
   const [customContentVersion, setCustomContentVersion] = useState(0);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() =>
+    getNotificationPermission(),
+  );
   const syncedDatesRef = useRef<Set<string>>(new Set());
+  const lastAnnFetchRef = useRef<number>(0);
 
   const isVerifiedAdmin = Boolean(
     firebaseUser?.emailVerified && isAdminEmail(firebaseUser.email),
@@ -170,6 +185,7 @@ export default function App() {
         // Fallback to curated catalog & server digest gracefully
       });
 
+    lastAnnFetchRef.current = Date.now();
     loadAnnouncements(true)
       .then((list) => {
         if (active) setAnnouncements(list);
@@ -227,9 +243,24 @@ export default function App() {
     fetchAutoDigest();
     const pollTimer = window.setInterval(fetchAutoDigest, 15 * 60 * 1000);
 
+    // Gently re-check admin announcements when user returns to the app (throttled to 5 min to protect Firestore quota)
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastAnnFetchRef.current < 5 * 60 * 1000) return;
+      lastAnnFetchRef.current = now;
+      loadAnnouncements(true)
+        .then((list) => {
+          if (active) setAnnouncements(list);
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
       active = false;
       window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 
@@ -400,6 +431,92 @@ export default function App() {
 
   const dismissBannerAnnouncement = (id: string) => {
     setSeenAnnIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+
+  // Push unseen announcements to the mobile OS notification bar once permission is granted
+  useEffect(() => {
+    if (notifPermission !== 'granted' || visibleAnnouncements.length === 0) return;
+    const alreadyNotified = readNotifiedAnnouncementIds();
+    const notifiedSet = new Set(alreadyNotified);
+    const fresh = visibleAnnouncements.filter((a) => !notifiedSet.has(a.id));
+    if (fresh.length === 0) return;
+
+    const updatedIds = [...alreadyNotified, ...fresh.map((a) => a.id)];
+    saveNotifiedAnnouncementIds(updatedIds);
+
+    // Show the newest unseen announcement immediately (avoid buzzing with a flood of old alerts)
+    const latest = fresh[0];
+    void showMobileNotification({
+      title: `BharatGyanPath: ${latest.title}`,
+      body: latest.message.slice(0, 140),
+      tag: `bgp-ann-${latest.id}`,
+      image: latest.thumbnailKind === 'image' ? latest.thumbnailUrl : undefined,
+      url: '/',
+    });
+  }, [notifPermission, visibleAnnouncements]);
+
+  // Push a notification when a new daily current affairs digest date is available
+  useEffect(() => {
+    if (notifPermission !== 'granted' || !autoDigestDate || autoArticles.length === 0) return;
+    const lastDate = readNotifiedDigestDate();
+    if (lastDate === autoDigestDate) return;
+
+    saveNotifiedDigestDate(autoDigestDate);
+    const lead = autoArticles.find((a) => a.date === autoDigestDate) ?? autoArticles[0];
+    const bodyText = lead
+      ? lang === 'gu'
+        ? lead.title.gu || lead.title.en
+        : lead.title.en || lead.title.gu
+      : lang === 'gu'
+        ? 'આજના તાજા કરંટ અફેર્સ વાંચવા માટે ક્લિક કરો.'
+        : "Tap to read today's latest current affairs.";
+
+    void showMobileNotification({
+      title:
+        lang === 'gu'
+          ? `નવું કરંટ અફેર્સ (${autoDigestDate})`
+          : `New Current Affairs (${autoDigestDate})`,
+      body: bodyText.slice(0, 140),
+      tag: `bgp-digest-${autoDigestDate}`,
+      url: '/',
+    });
+  }, [notifPermission, autoDigestDate, autoArticles, lang]);
+
+  const handleTestMobileNotification = async () => {
+    let current = notifPermission;
+    if (current !== 'granted') {
+      current = await requestNotificationPermission();
+      setNotifPermission(current);
+    }
+    if (current === 'granted') {
+      const sent = await showMobileNotification({
+        title:
+          lang === 'gu'
+            ? 'BharatGyanPath ટેસ્ટ એલર્ટ'
+            : 'BharatGyanPath Test Alert',
+        body:
+          lang === 'gu'
+            ? 'સરસ! તમારા મોબાઈલમાં ઉપરની બાજુ નોટિફિકેશન સફળતાપૂર્વક કામ કરે છે.'
+            : 'Great! Mobile top-bar notifications are working properly.',
+        tag: `bgp-test-${Date.now()}`,
+        url: '/',
+      });
+      showToast(
+        sent
+          ? lang === 'gu'
+            ? 'નોટિફિકેશન મોબાઈલમાં ઉપર મોકલાયું!'
+            : 'Notification sent to your device!'
+          : lang === 'gu'
+            ? 'બ્રાઉઝરે નોટિફિકેશન રોક્યું છે.'
+            : 'Browser blocked the notification.',
+      );
+    } else {
+      showToast(
+        lang === 'gu'
+          ? 'કૃપા કરીને પહેલા બ્રાઉઝરમાં નોટિફિકેશન Allow કરો.'
+          : 'Please allow notifications in your browser first.',
+      );
+    }
   };
 
   const showToast = (msg: string) => {
@@ -604,6 +721,8 @@ export default function App() {
         announcements={visibleAnnouncements}
         unreadCount={unreadAnnouncements.length}
         onMarkNotificationsRead={markAnnouncementsRead}
+        notificationPermission={notifPermission}
+        onTestMobileNotification={handleTestMobileNotification}
         onOpenSignIn={() => setSignInOpen(true)}
         onOpenAdmin={() => setAdminOpen(true)}
         studioOptions={studioOptions}
@@ -989,6 +1108,10 @@ export default function App() {
             .catch(() => {});
           setCustomContentVersion((v) => v + 1);
         }}
+        onDigestUpdated={(articles, dateIst) => {
+          if (articles.length > 0) setAutoArticles(articles);
+          if (dateIst) setAutoDigestDate(dateIst);
+        }}
         onOpenBoardCms={() => handleNavigate('board')}
       />
 
@@ -1019,6 +1142,11 @@ export default function App() {
       )}
 
       <OfflineIndicator lang={lang} />
+
+      <NotificationPermissionGate
+        lang={lang}
+        onPermissionChange={setNotifPermission}
+      />
 
       <MobileBottomNav
         route={route}

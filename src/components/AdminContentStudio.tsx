@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Bot,
   Check,
   CheckCircle2,
   Copy,
@@ -41,6 +42,7 @@ import {
   sanitizeCustomGcertChapter,
 } from '../utils/adminContentParser';
 import {
+  parseSafeHttpJsonResponse,
   redactSensitiveText,
   validateAiContentPayload,
 } from '../utils/aiResponseParsers';
@@ -124,7 +126,8 @@ export function AdminContentStudio({ lang, onContentPublished }: AdminContentStu
   const [attachments, setAttachments] = useState<StudioAttachmentItem[]>([]);
 
   const [promptText, setPromptText] = useState('');
-  const [generatingMode, setGeneratingMode] = useState<'local' | null>(null);
+  const [aiProvider, setAiProvider] = useState<'openai' | 'gemini'>('openai');
+  const [generatingMode, setGeneratingMode] = useState<'local' | 'generate' | 'structure' | null>(null);
   const [publishing, setPublishing] = useState(false);
 
   // Draft previews
@@ -304,6 +307,96 @@ export function AdminContentStudio({ lang, onContentPublished }: AdminContentStu
       );
     } catch (err) {
       setErrorMsg(redactSensitiveText(err instanceof Error ? err.message : 'Could not parse text.'));
+    } finally {
+      setGeneratingMode(null);
+    }
+  };
+
+  const runAiGenerate = async (mode: 'generate' | 'structure') => {
+    const cleanPrompt = promptText.trim();
+    if (cleanPrompt.length < 5) {
+      setErrorMsg(
+        lang === 'gu'
+          ? 'કૃપા કરીને ઓછામાં ઓછા 5 અક્ષરોનો વિષય અથવા પ્રોમ્પ્ટ લખો.'
+          : 'Please enter a topic or prompt (at least 5 characters).',
+      );
+      return;
+    }
+    setGeneratingMode(mode);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/admin/generate-content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: aiProvider,
+          contentType: effectiveAiContentType,
+          mode,
+          prompt: cleanPrompt,
+          useSearch: aiProvider === 'gemini' && mode === 'generate',
+          context: {
+            date: effectivePublishDate,
+            topicId: normalizeTopicIdForStorage(caTopicId),
+            standard: gcStd,
+            stream: effectiveStream,
+            subjectId: normalizeSubjectIdForStorage(gcSubjectId),
+            chapterNo: gcChapterNo,
+          },
+        }),
+      });
+      const raw = await res.text();
+      const parsed = parseSafeHttpJsonResponse<{
+        data?: Record<string, unknown>;
+        modelUsed?: string;
+        provider?: string;
+        error?: string;
+      }>(raw, res.status, res.headers.get('content-type') || '');
+
+      if (!parsed.ok || !parsed.data?.data) {
+        throw new Error(parsed.error || 'AI generation failed. Check OPENAI_API_KEY in Secrets.');
+      }
+
+      const aiData = parsed.data.data;
+      const serializedAtts = serializeStudioAttachments(attachments);
+      const serializedThumb = serializeThumbnailDraft(thumbnailDraft);
+
+      if (effectiveAiContentType === 'ca') {
+        const draft = sanitizeCustomArticle(aiData as any, {
+          date: effectivePublishDate,
+          topicId: normalizeTopicIdForStorage(caTopicId),
+          isImp: caIsImp,
+        });
+        setCaDraft({
+          ...draft,
+          ...(serializedThumb ? { thumbnail: serializedThumb } : {}),
+          ...(serializedAtts.length > 0 ? { attachments: serializedAtts } : {}),
+        });
+        setGcDraft(null);
+      } else {
+        const draft = sanitizeCustomGcertChapter(aiData as any, {
+          standard: gcStd,
+          stream: effectiveStream,
+          subjectId: normalizeSubjectIdForStorage(gcSubjectId),
+          chapterNo: gcChapterNo,
+        });
+        setGcDraft({
+          ...draft,
+          ...(serializedThumb ? { thumbnail: serializedThumb } : {}),
+          ...(serializedAtts.length > 0 ? { attachments: serializedAtts } : {}),
+          isAllStandards: isGcAllStd,
+          isNotSelected: isGcNotSelectedStd,
+        });
+        setCaDraft(null);
+      }
+
+      setNotice(
+        lang === 'gu'
+          ? `✅ ${aiProvider === 'openai' ? 'ChatGPT' : 'Gemini'} (${parsed.data.modelUsed || aiProvider}) દ્વારા વિગતવાર કન્ટેન્ટ તૈયાર છે! નીચે ચકાસીને પબ્લિશ કરો.`
+          : `✅ Detailed content generated via ${aiProvider === 'openai' ? 'ChatGPT' : 'Gemini'} (${parsed.data.modelUsed || aiProvider})! Review and publish below.`,
+      );
+    } catch (err) {
+      setErrorMsg(redactSensitiveText(err instanceof Error ? err.message : 'AI generation failed.'));
     } finally {
       setGeneratingMode(null);
     }
@@ -1036,11 +1129,56 @@ export function AdminContentStudio({ lang, onContentPublished }: AdminContentStu
           />
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
+            <select
+              aria-label="AI provider"
+              value={aiProvider}
+              onChange={(e) => setAiProvider(e.target.value as 'openai' | 'gemini')}
+              className="px-3 py-2.5 rounded-xl border border-stone-300 bg-white font-bold text-slate-800"
+            >
+              <option value="openai">ChatGPT (OpenAI)</option>
+              <option value="gemini">Gemini</option>
+            </select>
+            <button
+              type="button"
+              disabled={generatingMode !== null || promptText.trim().length < 5}
+              onClick={() => void runAiGenerate('generate')}
+              className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {generatingMode === 'generate' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Bot className="w-4 h-4 text-teal-300" />
+              )}
+              <span>
+                {generatingMode === 'generate'
+                  ? lang === 'gu'
+                    ? 'બનાવી રહ્યા છીએ...'
+                    : 'Generating...'
+                  : lang === 'gu'
+                    ? `${aiProvider === 'openai' ? 'ChatGPT' : 'Gemini'} થી વિગતવાર બનાવો`
+                    : `Generate via ${aiProvider === 'openai' ? 'ChatGPT' : 'Gemini'}`}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={generatingMode !== null || promptText.trim().length < 5}
+              onClick={() => void runAiGenerate('structure')}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {generatingMode === 'structure' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+              <span>
+                {lang === 'gu' ? 'AI થી ગોઠવો' : 'AI Structure Notes'}
+              </span>
+            </button>
             <button
               type="button"
               disabled={generatingMode !== null || promptText.trim().length < 5}
               onClick={runLocalParse}
-              className="px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5F59] text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5F59] text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {generatingMode === 'local' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

@@ -33,6 +33,8 @@ interface HeaderProps {
   announcements?: AdminAnnouncement[];
   unreadCount?: number;
   onMarkNotificationsRead?: () => void;
+  notificationPermission?: NotificationPermission | 'unsupported';
+  onTestMobileNotification?: () => void;
   onOpenSignIn: () => void;
   onOpenAdmin?: () => void;
   studioOptions?: StudioDropdownOptions;
@@ -49,6 +51,8 @@ export function Header({
   announcements = [],
   unreadCount = 0,
   onMarkNotificationsRead,
+  notificationPermission,
+  onTestMobileNotification,
   onOpenSignIn,
   onOpenAdmin,
   studioOptions,
@@ -224,6 +228,32 @@ export function Header({
                     {announcements.length}
                   </span>
                 </div>
+                {onTestMobileNotification && (
+                  <div className="px-4 py-2 bg-teal-50/70 border-b border-stone-200/80 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-teal-900 truncate">
+                      {notificationPermission === 'granted'
+                        ? lang === 'gu'
+                          ? 'મોબાઈલ એલર્ટ: ચાલુ'
+                          : 'Mobile Alerts: ON'
+                        : lang === 'gu'
+                          ? 'મોબાઈલ એલર્ટ: બંધ'
+                          : 'Mobile Alerts: OFF'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onTestMobileNotification()}
+                      className="px-2.5 py-1 rounded-lg bg-[#0F766E] hover:bg-[#0D5F59] text-white text-[10px] font-bold shrink-0 cursor-pointer transition-colors"
+                    >
+                      {notificationPermission === 'granted'
+                        ? lang === 'gu'
+                          ? 'ટેસ્ટ મોકલો'
+                          : 'Send Test'
+                        : lang === 'gu'
+                          ? 'Allow કરો'
+                          : 'Enable'}
+                    </button>
+                  </div>
+                )}
                 <div className="max-h-72 overflow-y-auto divide-y divide-stone-100">
                   {announcements.length === 0 ? (
                     <p className="px-4 py-6 text-center text-xs text-slate-500">

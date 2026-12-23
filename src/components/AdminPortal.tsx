@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Bell,
   BookOpen,
+  Bot,
   CheckCircle2,
   ClipboardList,
   Download,
@@ -32,6 +33,7 @@ import {
   serializeStudioAttachments,
   type StudioAttachmentItem,
 } from './AdminAttachmentsPanel';
+import { AdminChatGptAutopilot } from './AdminChatGptAutopilot';
 import { AdminCompetitiveManager } from './AdminCompetitiveManager';
 import { AdminContentStudio } from './AdminContentStudio';
 import { AdminHomeAdsManager } from './AdminHomeAdsManager';
@@ -67,6 +69,7 @@ import {
   AdminFeedbackRow,
   AdminStudentRow,
   AnnouncementKind,
+  Article,
   Language,
   MerchantPaymentSettings,
   PaymentOrder,
@@ -84,10 +87,11 @@ interface AdminPortalProps {
   onSettingsUpdated?: (settings: MerchantPaymentSettings) => void;
   onAnnouncementsUpdated?: (activeAnnouncements: AdminAnnouncement[]) => void;
   onCustomContentUpdated?: () => void;
+  onDigestUpdated?: (articles: Article[], dateIst: string) => void;
   onOpenBoardCms?: () => void;
 }
 
-type AdminTab = 'orders' | 'content' | 'competitive' | 'home_ads' | 'students' | 'complaints' | 'announcements' | 'feedback' | 'payments' | 'guide';
+type AdminTab = 'orders' | 'autopilot' | 'content' | 'competitive' | 'home_ads' | 'students' | 'complaints' | 'announcements' | 'feedback' | 'payments' | 'guide';
 
 function csvCell(value: unknown): string {
   const s = String(value ?? '').replace(/"/g, '""');
@@ -126,6 +130,7 @@ export function AdminPortal({
   onSettingsUpdated,
   onAnnouncementsUpdated,
   onCustomContentUpdated,
+  onDigestUpdated,
   onOpenBoardCms,
 }: AdminPortalProps) {
   const [tab, setTab] = useState<AdminTab>('orders');
@@ -586,6 +591,11 @@ export function AdminPortal({
                       icon: ClipboardList,
                     },
                     {
+                      id: 'autopilot',
+                      label: lang === 'gu' ? 'ChatGPT ઓટો' : 'ChatGPT Auto',
+                      icon: Bot,
+                    },
+                    {
                       id: 'content',
                       label: lang === 'gu' ? 'કન્ટેન્ટ ઉમેરો' : 'Add Content',
                       icon: Sparkles,
@@ -840,6 +850,16 @@ export function AdminPortal({
                   </div>
                 )}
               </div>
+            )}
+
+            {/* TAB 1A: CHATGPT AUTOPILOT */}
+            {tab === 'autopilot' && firebaseUser && (
+              <AdminChatGptAutopilot
+                lang={lang}
+                adminUid={firebaseUser.uid}
+                onDigestUpdated={onDigestUpdated}
+                onAnnouncementCreated={refreshAll}
+              />
             )}
 
             {/* TAB 1B: CONTENT STUDIO (MASTER PROMPT / CHATGPT / GEMINI) */}

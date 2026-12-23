@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'og-cover.png'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'og-cover.png', 'sw-notifications.js'],
         manifest: {
           id: '/',
           name: 'BharatGyanPath Current Affairs',
@@ -48,6 +48,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-notifications.js'],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
