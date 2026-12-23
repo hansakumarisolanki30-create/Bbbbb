@@ -1,0 +1,17 @@
+2026-12-23T05:43:42.928Z	Initializing build environment...
+2026-12-23T05:43:56.386Z	Success: Finished initializing build environment
+2026-12-23T05:43:57.250Z	Cloning repository...
+2026-12-23T05:43:58.858Z	No build output detected to cache. Skipping.
+2026-12-23T05:43:58.858Z	No dependencies detected to cache. Skipping.
+2026-12-23T05:43:59.798Z	Detected the following tools from environment: nodejs@22.24.0
+2026-12-23T05:43:59.799Z	Installing nodejs 22.24.0
+2026-12-23T05:44:03.954Z	Executing user build command: npm run build
+2026-12-23T05:44:04.252Z	npm error code ENOENT
+2026-12-23T05:44:04.253Z	npm error syscall open
+2026-12-23T05:44:04.253Z	npm error path /opt/buildhome/repo/package.json
+2026-12-23T05:44:04.253Z	npm error errno -2
+2026-12-23T05:44:04.253Z	npm error enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/opt/buildhome/repo/package.json'
+2026-12-23T05:44:04.253Z	npm error enoent This is related to npm not being able to find a file.
+2026-12-23T05:44:04.253Z	npm error enoent
+2026-12-23T05:44:04.253Z	npm error A complete log of this run can be found in: /opt/buildhome/.npm/_logs/2026-12-23T05_44_04_191Z-debug-0.log
+2026-12-23T05:44:04.268Z	Failed: error occurred while running build command

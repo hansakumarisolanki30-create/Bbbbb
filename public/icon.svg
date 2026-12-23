@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgpTile" x1="32" y1="16" x2="480" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D4A42" />
+      <stop offset="52%" stop-color="#0F766E" />
+      <stop offset="100%" stop-color="#14B8A6" />
+    </linearGradient>
+    <linearGradient id="bgpPath" x1="256" y1="85" x2="256" y2="373" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="45%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+    <linearGradient id="bgpArc" x1="108" y1="394" x2="404" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" />
+      <stop offset="55%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#99F6E4" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="120" fill="url(#bgpTile)" />
+  <rect x="10" y="10" width="492" height="492" rx="112" stroke="rgba(255,255,255,0.22)" stroke-width="11" />
+  <path d="M128 10 H384 C449 10 502 63 502 128 V178 C384 128 128 128 10 178 V128 C10 63 63 10 128 10 Z" fill="rgba(255,255,255,0.1)" />
+
+  <!-- Left Book Wing -->
+  <path d="M228.3 356.3 C190.9 328.5 142.9 318.9 101.3 326.4 C92.8 327.5 85.3 321.1 85.3 312.5 L93.9 186.7 C94.9 179.2 100.3 173.9 107.7 172.8 C155.7 167.5 204.8 185.6 235.7 225.1 Z" fill="#FFFFFF" />
+
+  <!-- Right Book Wing -->
+  <path d="M283.7 356.3 C321.1 328.5 369.1 318.9 410.7 326.4 C419.2 327.5 426.7 321.1 426.7 312.5 L418.1 186.7 C417.1 179.2 411.7 173.9 404.3 172.8 C356.3 167.5 307.2 185.6 276.3 225.1 Z" fill="#CCFBF1" />
+
+  <!-- Perspective Rising Pathway / Flame Nib -->
+  <path d="M256 112 L300.8 202.7 C283.7 198.4 270.9 197.3 265.6 211.2 C260.3 227.2 270.9 304 285.9 358.4 H226.1 C241.1 304 251.7 227.2 246.4 211.2 C241.1 197.3 228.3 198.4 211.2 202.7 Z" fill="url(#bgpPath)" />
+
+  <!-- Guiding Beacon Star -->
+  <circle cx="256" cy="78.9" r="24" fill="#FEF08A" />
+
+  <!-- Grounding Horizon Arc -->
+  <path d="M117.3 386.1 C189.9 420.3 322.1 420.3 394.7 386.1" stroke="url(#bgpArc)" stroke-width="24.5" stroke-linecap="round" />
+</svg>

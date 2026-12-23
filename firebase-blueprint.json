@@ -1,0 +1,503 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student profile and membership pass state isolated per user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Student display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetExamId": {
+          "type": "string",
+          "description": "Selected competitive exam identifier.",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9_]+$"
+        },
+        "activePlanId": {
+          "type": "string",
+          "description": "Current membership plan identifier or empty string if free.",
+          "enum": ["", "starter", "smart", "premium", "ultimate", "gcert_std_6", "gcert_std_7", "gcert_std_8", "gcert_std_9", "gcert_std_10", "gcert_std_11", "gcert_std_12", "gcert_all_6_12"],
+          "maxLength": 24
+        },
+        "activePaymentId": {
+          "type": "string",
+          "description": "Verified Razorpay payment reference if paid.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "targetExamId", "activePlanId", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document storing email and account metadata strictly readable by the owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Student email address.",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved article bookmark belonging to a student.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "articleId": {
+          "type": "string",
+          "description": "Article document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when article was saved."
+        }
+      },
+      "required": ["uid", "articleId", "createdAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Student quiz attempt record for score tracking.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Quiz title.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "dateIso": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of completion.",
+          "maxLength": 40
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total questions in quiz."
+        },
+        "correct": {
+          "type": "integer",
+          "description": "Correct answers count."
+        },
+        "accuracy": {
+          "type": "integer",
+          "description": "Accuracy percentage from 0 to 100."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["daily", "custom"],
+          "description": "Quiz mode."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of quiz submission."
+        }
+      },
+      "required": ["uid", "title", "dateIso", "total", "correct", "accuracy", "mode", "createdAt"]
+    },
+    "DailyDigest": {
+      "title": "DailyDigest",
+      "description": "Archived bilingual daily current affairs articles keyed by IST date YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "digestDate": {
+          "type": "string",
+          "description": "IST calendar date YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Admin UID that synced the daily archive.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "articles": {
+          "type": "array",
+          "description": "Bounded list of up to 5 bilingual articles for that IST date."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when archive was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when archive was last synced."
+        }
+      },
+      "required": ["digestDate", "authorUid", "articles", "createdAt", "updatedAt"]
+    },
+    "FeedbackItem": {
+      "title": "FeedbackItem",
+      "description": "Student feedback or correction note submitted from the Contact modal.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Author Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Sender name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "description": "Feedback message text.",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of feedback submission."
+        }
+      },
+      "required": ["uid", "senderName", "message", "createdAt"]
+    },
+    "MerchantPaymentSettings": {
+      "title": "MerchantPaymentSettings",
+      "description": "Admin-managed UPI ID and savings bank details displayed for direct QR transfers.",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string", "maxLength": 100 },
+        "accountHolderName": { "type": "string", "maxLength": 100 },
+        "bankName": { "type": "string", "maxLength": 100 },
+        "accountNumberMasked": { "type": "string", "maxLength": 40 },
+        "ifscCode": { "type": "string", "maxLength": 20 },
+        "qrNote": { "type": "string", "maxLength": 240 },
+        "whatsappSupport": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["upiId", "accountHolderName", "bankName", "accountNumberMasked", "ifscCode", "qrNote", "whatsappSupport", "updatedAt"]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Student direct UPI/QR transfer submission awaiting admin bank verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "planId": {
+          "type": "string",
+          "enum": ["starter", "smart", "premium", "ultimate", "gcert_std_6", "gcert_std_7", "gcert_std_8", "gcert_std_9", "gcert_std_10", "gcert_std_11", "gcert_std_12", "gcert_all_6_12"],
+          "maxLength": 24
+        },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amountInr": { "type": "integer" },
+        "utrRef": { "type": "string", "minLength": 8, "maxLength": 22, "pattern": "^[a-zA-Z0-9]+$" },
+        "note": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"], "maxLength": 12 },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "studentName", "studentEmail", "planId", "planName", "amountInr", "utrRef", "note", "status", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Admin broadcast notification displayed immediately to students opening the portal, with optional thumbnail and attachments.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "kind": { "type": "string", "enum": ["info", "update", "offer", "urgent"], "maxLength": 16 },
+        "active": { "type": "boolean" },
+        "thumbnailUrl": { "type": "string", "maxLength": 1000 },
+        "thumbnailKind": { "type": "string", "enum": ["", "image", "pdf", "ppt", "other", "not_selected"], "maxLength": 16 },
+        "thumbnailLabel": { "type": "string", "maxLength": 100 },
+        "attachmentsJson": { "type": "string", "maxLength": 12000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "kind", "active", "createdAt"]
+    },
+    "StudentComplaint": {
+      "title": "StudentComplaint",
+      "description": "Student complaint or help request managed by admin with direct reply.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["payment", "activation", "login", "gcert", "current_affairs", "other"], "maxLength": 24 },
+        "referenceId": { "type": "string", "maxLength": 60 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"], "maxLength": 16 },
+        "adminReply": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "studentName", "studentEmail", "category", "referenceId", "message", "status", "createdAt", "updatedAt"]
+    },
+    "CustomArticle": {
+      "title": "CustomArticle",
+      "description": "Admin-published bilingual current affairs article stored for live display across the portal.",
+      "type": "object",
+      "properties": {
+        "titleGu": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "topicId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "published": { "type": "boolean" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 30000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleGu", "titleEn", "date", "topicId", "published", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "CustomGcertChapter": {
+      "title": "CustomGcertChapter",
+      "description": "Admin-published GCERT Std 6-12 chapter with notes, MCQs, and theory Q&A stored for live Book Mode display.",
+      "type": "object",
+      "properties": {
+        "standard": { "type": "integer" },
+        "stream": { "type": "string", "enum": ["general", "science", "commerce", "arts"], "maxLength": 16 },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterNo": { "type": "integer" },
+        "titleGu": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "published": { "type": "boolean" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 50000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["standard", "stream", "subjectId", "chapterNo", "titleGu", "titleEn", "published", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "StudioDropdownOptions": {
+      "title": "StudioDropdownOptions",
+      "description": "Admin-managed dropdown options (topics, subjects, attachment types, study modes, and hidden default IDs) synced under app_settings/studio_options.",
+      "type": "object",
+      "properties": {
+        "optionsJson": { "type": "string", "minLength": 2, "maxLength": 30000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["optionsJson", "updatedAt"]
+    },
+    "CompetitiveNode": {
+      "title": "CompetitiveNode",
+      "description": "Nested folder or study item inside Gujarat Competitive Exams hub with attachments, MCQs, study mode, and plan lock.",
+      "type": "object",
+      "properties": {
+        "parentId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["folder", "item"] },
+        "titleGu": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "published": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 60000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentId", "kind", "titleGu", "titleEn", "published", "sortOrder", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "HomePromoAd": {
+      "title": "HomePromoAd",
+      "description": "Admin-managed home page promotional/advertisement card (separate from study plans) supporting image, text, CTA link, and exam tag.",
+      "type": "object",
+      "properties": {
+        "titleGu": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "bodyGu": { "type": "string", "maxLength": 600 },
+        "bodyEn": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 800 },
+        "linkUrl": { "type": "string", "maxLength": 800 },
+        "ctaLabelGu": { "type": "string", "maxLength": 50 },
+        "ctaLabelEn": { "type": "string", "maxLength": 50 },
+        "badgeText": { "type": "string", "maxLength": 32 },
+        "targetExamId": { "type": "string", "maxLength": 40 },
+        "sortOrder": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleGu", "titleEn", "bodyGu", "bodyEn", "imageUrl", "linkUrl", "ctaLabelGu", "ctaLabelEn", "badgeText", "targetExamId", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "CbrtExamConfig": {
+      "title": "CbrtExamConfig",
+      "description": "Admin-managed CBRT exam definition for BharatGyanRank including marking scheme, shifts, syllabus, expected cut-offs, and promo banner.",
+      "type": "object",
+      "properties": {
+        "nameGu": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "active": { "type": "boolean" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 20000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameGu", "nameEn", "active", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "CbrtExamStats": {
+      "title": "CbrtExamStats",
+      "description": "Compact histogram aggregate document per exam supporting 25,000+ students in 1 Firestore read for instant rank & normalization calculations.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "totalCount": { "type": "integer" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "totalCount", "payloadJson", "updatedAt"]
+    },
+    "CbrtSubmission": {
+      "title": "CbrtSubmission",
+      "description": "Private individual student CBRT submission strictly isolated to owner and admin for PII safety.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rollMasked": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "enum": ["UR", "EWS", "SEBC", "SC", "ST"] },
+        "gender": { "type": "string", "enum": ["M", "F"] },
+        "horizontalCategory": { "type": "string", "enum": ["NONE", "EX_SERVICEMAN", "PH", "WIDOW"] },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "responseUrl": { "type": "string", "maxLength": 1000 },
+        "correct": { "type": "integer" },
+        "wrong": { "type": "integer" },
+        "unattempted": { "type": "integer" },
+        "positiveMarks": { "type": "number" },
+        "negativeDeducted": { "type": "number" },
+        "rawScore": { "type": "number" },
+        "normalizedScore": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "uid", "studentName", "rollMasked", "category", "gender", "horizontalCategory", "shiftId", "responseUrl", "correct", "wrong", "unattempted", "positiveMarks", "negativeDeducted", "rawScore", "normalizedScore", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student profile and active membership plan state."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated user PII document (email)."
+    },
+    "/users/{userId}/bookmarks/{articleId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Student saved article bookmarks."
+    },
+    "/users/{userId}/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "Student quiz practice attempt history."
+    },
+    "/daily_digests/{digestDate}": {
+      "schema": { "$ref": "#/entities/DailyDigest" },
+      "description": "Permanent archive of daily current affairs digests keyed by YYYY-MM-DD."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackItem" },
+      "description": "Student feedback submissions readable only by admin."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/MerchantPaymentSettings" },
+      "description": "Admin-managed public UPI/bank payment settings."
+    },
+    "/payment_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Student direct UPI payment verification orders."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Admin broadcast notifications readable by all visitors."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/StudentComplaint" },
+      "description": "Student complaint box tickets readable by owner and admin."
+    },
+    "/custom_articles/{articleId}": {
+      "schema": { "$ref": "#/entities/CustomArticle" },
+      "description": "Admin-published custom current affairs articles readable publicly."
+    },
+    "/custom_gcert_chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/CustomGcertChapter" },
+      "description": "Admin-published custom GCERT Std 6-12 chapters readable publicly."
+    },
+    "/competitive_nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/CompetitiveNode" },
+      "description": "Admin-managed nested folders and MCQ items for Gujarat Competitive Exams."
+    },
+    "/home_ads/{adId}": {
+      "schema": { "$ref": "#/entities/HomePromoAd" },
+      "description": "Admin-managed promotional advertisement cards displayed on the Home feed."
+    },
+    "/rank_exams/{examId}": {
+      "schema": { "$ref": "#/entities/CbrtExamConfig" },
+      "description": "Admin-managed CBRT exams for BharatGyanRank calculator."
+    },
+    "/rank_exam_stats/{examId}": {
+      "schema": { "$ref": "#/entities/CbrtExamStats" },
+      "description": "Compact aggregate histogram stats doc per exam (supports 25,000+ students efficiently)."
+    },
+    "/rank_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/CbrtSubmission" },
+      "description": "Private student CBRT submissions readable only by owner and admin."
+    }
+  }
+}
