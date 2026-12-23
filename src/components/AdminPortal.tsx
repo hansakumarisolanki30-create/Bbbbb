@@ -1,7 +1,6 @@
 import { type User } from 'firebase/auth';
 import {
   AlertCircle,
-  BarChart3,
   Bell,
   BookOpen,
   CheckCircle2,
@@ -36,7 +35,6 @@ import {
 import { AdminCompetitiveManager } from './AdminCompetitiveManager';
 import { AdminContentStudio } from './AdminContentStudio';
 import { AdminHomeAdsManager } from './AdminHomeAdsManager';
-import { AdminRankManager } from './AdminRankManager';
 import {
   AdminThumbnailPicker,
   EMPTY_THUMBNAIL_DRAFT,
@@ -89,7 +87,7 @@ interface AdminPortalProps {
   onOpenBoardCms?: () => void;
 }
 
-type AdminTab = 'orders' | 'content' | 'competitive' | 'home_ads' | 'rank' | 'students' | 'complaints' | 'announcements' | 'feedback' | 'payments' | 'guide';
+type AdminTab = 'orders' | 'content' | 'competitive' | 'home_ads' | 'students' | 'complaints' | 'announcements' | 'feedback' | 'payments' | 'guide';
 
 function csvCell(value: unknown): string {
   const s = String(value ?? '').replace(/"/g, '""');
@@ -603,11 +601,6 @@ export function AdminPortal({
                       icon: Megaphone,
                     },
                     {
-                      id: 'rank',
-                      label: lang === 'gu' ? 'BharatGyanRank' : 'CBRT Rank',
-                      icon: BarChart3,
-                    },
-                    {
                       id: 'students',
                       label: lang === 'gu' ? `વિદ્યાર્થી (${stats.totalStudents})` : `Students (${stats.totalStudents})`,
                       icon: Users,
@@ -879,14 +872,6 @@ export function AdminPortal({
               <AdminHomeAdsManager
                 lang={lang}
                 onAdsUpdated={onCustomContentUpdated}
-              />
-            )}
-
-            {/* BHARATGYANRANK ADMIN-ONLY ANALYTICS & EXAM MANAGER */}
-            {tab === 'rank' && (
-              <AdminRankManager
-                lang={lang}
-                onExamsUpdated={onCustomContentUpdated}
               />
             )}
 

@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   Bell,
   Bookmark,
   ClipboardCheck,
@@ -84,7 +83,6 @@ export function Header({
     ...(!deletedMainIds.has('competitive_exams')
       ? [{ id: 'competitive' as ViewRoute, label: lang === 'gu' ? 'પરીક્ષા' : 'Exams', icon: FolderKanban }]
       : []),
-    { id: 'rank', label: lang === 'gu' ? 'રેંક' : 'Rank', icon: BarChart3 },
     { id: 'quiz', label: lang === 'gu' ? 'ક્વિઝ' : 'Quiz', icon: ClipboardCheck },
     { id: 'notes', label: lang === 'gu' ? 'PDF' : 'Notes', icon: FileText },
     { id: 'plans', label: lang === 'gu' ? 'પ્લાન' : 'Plans', icon: Crown },

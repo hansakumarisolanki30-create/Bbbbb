@@ -299,50 +299,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidRankExamConfig(data) {
-      return data.keys().hasAll(['nameGu', 'nameEn', 'active', 'payloadJson', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['nameGu', 'nameEn', 'active', 'payloadJson', 'createdAt', 'updatedAt'])
-        && data.nameGu is string && data.nameGu.size() >= 1 && data.nameGu.size() <= 140
-        && data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 140
-        && data.active is bool
-        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 20000
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidRankExamStats(data, examId) {
-      return data.keys().hasAll(['examId', 'totalCount', 'payloadJson', 'updatedAt'])
-        && data.keys().hasOnly(['examId', 'totalCount', 'payloadJson', 'updatedAt'])
-        && data.examId is string && data.examId == examId && data.examId.size() <= 80
-        && data.totalCount is int && data.totalCount >= 0 && data.totalCount <= 200000
-        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 120000
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidRankSubmission(data) {
-      return data.keys().hasAll(['examId', 'uid', 'studentName', 'rollMasked', 'category', 'gender', 'horizontalCategory', 'shiftId', 'responseUrl', 'correct', 'wrong', 'unattempted', 'positiveMarks', 'negativeDeducted', 'rawScore', 'normalizedScore', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['examId', 'uid', 'studentName', 'rollMasked', 'category', 'gender', 'horizontalCategory', 'shiftId', 'responseUrl', 'correct', 'wrong', 'unattempted', 'positiveMarks', 'negativeDeducted', 'rawScore', 'normalizedScore', 'createdAt', 'updatedAt'])
-        && data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 80 && data.examId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.uid == request.auth.uid
-        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
-        && data.rollMasked is string && data.rollMasked.size() <= 20
-        && data.category is string && data.category in ['UR', 'EWS', 'SEBC', 'SC', 'ST']
-        && data.gender is string && data.gender in ['M', 'F']
-        && data.horizontalCategory is string && data.horizontalCategory in ['NONE', 'EX_SERVICEMAN', 'PH', 'WIDOW']
-        && data.shiftId is string && data.shiftId.size() >= 1 && data.shiftId.size() <= 32
-        && data.responseUrl is string && data.responseUrl.size() <= 1000
-        && data.correct is int && data.correct >= 0 && data.correct <= 400
-        && data.wrong is int && data.wrong >= 0 && data.wrong <= 400
-        && data.unattempted is int && data.unattempted >= 0 && data.unattempted <= 400
-        && (data.positiveMarks is int || data.positiveMarks is float) && data.positiveMarks >= 0 && data.positiveMarks <= 4000
-        && (data.negativeDeducted is int || data.negativeDeducted is float) && data.negativeDeducted >= 0 && data.negativeDeducted <= 2000
-        && (data.rawScore is int || data.rawScore is float) && data.rawScore >= -2000 && data.rawScore <= 4000
-        && (data.normalizedScore is int || data.normalizedScore is float) && data.normalizedScore >= -2000 && data.normalizedScore <= 4000
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isOwner(adminUid);
       allow list, create, update, delete: if false;
@@ -581,58 +537,6 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(adId) && isAdmin();
-    }
-
-    match /rank_exams/{examId} {
-      allow get: if isValidId(examId);
-      allow list: if true;
-      allow create: if isValidId(examId)
-        && isAdmin()
-        && isValidRankExamConfig(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(examId)
-        && isAdmin()
-        && isValidRankExamConfig(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(examId) && isAdmin();
-    }
-
-    match /rank_exam_stats/{examId} {
-      allow get: if isValidId(examId);
-      allow list: if isAdmin();
-      allow create: if isValidId(examId)
-        && isVerifiedUser()
-        && isValidRankExamStats(incoming(), examId)
-        && incoming().updatedAt == request.time
-        && (isAdmin() || incoming().totalCount <= 1);
-      allow update: if isValidId(examId)
-        && isVerifiedUser()
-        && isValidRankExamStats(incoming(), examId)
-        && incoming().examId == existing().examId
-        && incoming().updatedAt == request.time
-        && (isAdmin() || (incoming().totalCount >= existing().totalCount && incoming().totalCount <= existing().totalCount + 1));
-      allow delete: if isValidId(examId) && isAdmin();
-    }
-
-    match /rank_submissions/{submissionId} {
-      allow get: if isValidId(submissionId) && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
-      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
-      allow create: if isValidId(submissionId)
-        && isVerifiedUser()
-        && isValidRankSubmission(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(submissionId)
-        && isVerifiedUser()
-        && isValidRankSubmission(incoming())
-        && incoming().uid == existing().uid
-        && incoming().examId == existing().examId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'rollMasked', 'category', 'gender', 'horizontalCategory', 'shiftId', 'responseUrl', 'correct', 'wrong', 'unattempted', 'positiveMarks', 'negativeDeducted', 'rawScore', 'normalizedScore', 'updatedAt']);
-      allow delete: if isValidId(submissionId) && isAdmin();
     }
   }
 }

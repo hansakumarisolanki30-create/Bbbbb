@@ -73,11 +73,6 @@ export function Footer({ lang, onNavigate, onFilterExam, onOpenInfo }: FooterPro
                   </button>
                 </li>
                 <li>
-                  <button type="button" onClick={() => onNavigate('rank')} className="font-bold text-[#0F766E] hover:underline cursor-pointer">
-                    {lang === 'gu' ? 'BharatGyanRank (CBRT માર્ક્સ & રેંક)' : 'BharatGyanRank (CBRT Rank)'}
-                  </button>
-                </li>
-                <li>
                   <button type="button" onClick={() => onNavigate('quiz')} className="hover:text-teal-700 cursor-pointer">
                     {lang === 'gu' ? 'દૈનિક અને કસ્ટમ ક્વિઝ' : 'Daily & Custom Quiz'}
                   </button>

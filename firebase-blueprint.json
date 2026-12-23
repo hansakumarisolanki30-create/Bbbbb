@@ -376,58 +376,6 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["titleGu", "titleEn", "bodyGu", "bodyEn", "imageUrl", "linkUrl", "ctaLabelGu", "ctaLabelEn", "badgeText", "targetExamId", "sortOrder", "active", "createdAt", "updatedAt"]
-    },
-    "CbrtExamConfig": {
-      "title": "CbrtExamConfig",
-      "description": "Admin-managed CBRT exam definition for BharatGyanRank including marking scheme, shifts, syllabus, expected cut-offs, and promo banner.",
-      "type": "object",
-      "properties": {
-        "nameGu": { "type": "string", "minLength": 1, "maxLength": 140 },
-        "nameEn": { "type": "string", "minLength": 1, "maxLength": 140 },
-        "active": { "type": "boolean" },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 20000 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["nameGu", "nameEn", "active", "payloadJson", "createdAt", "updatedAt"]
-    },
-    "CbrtExamStats": {
-      "title": "CbrtExamStats",
-      "description": "Compact histogram aggregate document per exam supporting 25,000+ students in 1 Firestore read for instant rank & normalization calculations.",
-      "type": "object",
-      "properties": {
-        "examId": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "totalCount": { "type": "integer" },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["examId", "totalCount", "payloadJson", "updatedAt"]
-    },
-    "CbrtSubmission": {
-      "title": "CbrtSubmission",
-      "description": "Private individual student CBRT submission strictly isolated to owner and admin for PII safety.",
-      "type": "object",
-      "properties": {
-        "examId": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "rollMasked": { "type": "string", "maxLength": 20 },
-        "category": { "type": "string", "enum": ["UR", "EWS", "SEBC", "SC", "ST"] },
-        "gender": { "type": "string", "enum": ["M", "F"] },
-        "horizontalCategory": { "type": "string", "enum": ["NONE", "EX_SERVICEMAN", "PH", "WIDOW"] },
-        "shiftId": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "responseUrl": { "type": "string", "maxLength": 1000 },
-        "correct": { "type": "integer" },
-        "wrong": { "type": "integer" },
-        "unattempted": { "type": "integer" },
-        "positiveMarks": { "type": "number" },
-        "negativeDeducted": { "type": "number" },
-        "rawScore": { "type": "number" },
-        "normalizedScore": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["examId", "uid", "studentName", "rollMasked", "category", "gender", "horizontalCategory", "shiftId", "responseUrl", "correct", "wrong", "unattempted", "positiveMarks", "negativeDeducted", "rawScore", "normalizedScore", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -486,18 +434,6 @@
     "/home_ads/{adId}": {
       "schema": { "$ref": "#/entities/HomePromoAd" },
       "description": "Admin-managed promotional advertisement cards displayed on the Home feed."
-    },
-    "/rank_exams/{examId}": {
-      "schema": { "$ref": "#/entities/CbrtExamConfig" },
-      "description": "Admin-managed CBRT exams for BharatGyanRank calculator."
-    },
-    "/rank_exam_stats/{examId}": {
-      "schema": { "$ref": "#/entities/CbrtExamStats" },
-      "description": "Compact aggregate histogram stats doc per exam (supports 25,000+ students efficiently)."
-    },
-    "/rank_submissions/{submissionId}": {
-      "schema": { "$ref": "#/entities/CbrtSubmission" },
-      "description": "Private student CBRT submissions readable only by owner and admin."
     }
   }
 }

@@ -21,7 +21,6 @@ import {
   getFirestore,
   limit,
   query,
-  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -36,12 +35,6 @@ import {
   AnnouncementKind,
   Article,
   AttachmentKind,
-  CbrtCategory,
-  CbrtExamConfig,
-  CbrtExamStats,
-  CbrtGender,
-  CbrtHorizontalCategory,
-  CbrtSubmission,
   CompetitiveNode,
   ComplaintCategory,
   ContentAttachment,
@@ -55,14 +48,6 @@ import {
   StudentProfile,
   StudioDropdownOptions,
 } from './types/portal';
-import {
-  applySubmissionToStats,
-  createEmptyExamStats,
-  DEFAULT_CBRT_EXAMS,
-  sanitizeCbrtExamConfig,
-  sanitizeCbrtExamStats,
-  sanitizeHomePromoAd,
-} from './utils/rankEngine';
 import type { BoardChapter, BoardStandard, BoardStream } from './types/gshseb';
 import {
   EMPTY_STUDIO_OPTIONS,
@@ -1393,6 +1378,34 @@ export async function deleteCompetitiveNode(id: string): Promise<void> {
 
 const HOME_ADS_CACHE_KEY = 'bgp_home_ads_v1';
 
+function sanitizeHomePromoAd(id: string, raw: Record<string, unknown>): HomePromoAd {
+  return {
+    id,
+    titleGu: String(raw.titleGu || raw.titleEn || 'Promo').slice(0, 140),
+    titleEn: String(raw.titleEn || raw.titleGu || 'Promo').slice(0, 140),
+    bodyGu: String(raw.bodyGu || '').slice(0, 600),
+    bodyEn: String(raw.bodyEn || '').slice(0, 600),
+    imageUrl: String(raw.imageUrl || '').slice(0, 800),
+    linkUrl: String(raw.linkUrl || '').slice(0, 800),
+    ctaLabelGu: String(raw.ctaLabelGu || 'વધુ જુઓ').slice(0, 50),
+    ctaLabelEn: String(raw.ctaLabelEn || 'Open Now').slice(0, 50),
+    badgeText: String(raw.badgeText || '').slice(0, 32),
+    targetExamId: String(raw.targetExamId || 'ALL').slice(0, 40),
+    sortOrder: Number.isFinite(Number(raw.sortOrder)) ? Math.max(0, Math.min(999, Math.round(Number(raw.sortOrder)))) : 0,
+    active: Boolean(raw.active ?? true),
+    accessTier: (
+      raw.accessTier === 'admin' ||
+      raw.accessTier === 'both' ||
+      raw.accessTier === 'free' ||
+      raw.accessTier === 'locked'
+        ? raw.accessTier
+        : 'both'
+    ) as AccessTier,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
+}
+
 function readCachedHomeAds(): HomePromoAd[] {
   try {
     const raw = window.localStorage.getItem(HOME_ADS_CACHE_KEY);
@@ -1487,311 +1500,3 @@ export async function deleteHomePromoAd(id: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
-
-// =========================================================================
-// BHARATGYANRANK — CBRT EXAMS, COMPACT 25K+ STATS & PRIVATE SUBMISSIONS
-// =========================================================================
-
-const RANK_EXAMS_CACHE_KEY = 'bgp_rank_exams_v1';
-
-function readCachedRankExams(): CbrtExamConfig[] {
-  try {
-    const raw = window.localStorage.getItem(RANK_EXAMS_CACHE_KEY);
-    if (!raw) return DEFAULT_CBRT_EXAMS;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as CbrtExamConfig[]) : DEFAULT_CBRT_EXAMS;
-  } catch {
-    return DEFAULT_CBRT_EXAMS;
-  }
-}
-
-function writeCachedRankExams(exams: CbrtExamConfig[]): void {
-  try {
-    window.localStorage.setItem(RANK_EXAMS_CACHE_KEY, JSON.stringify(exams));
-  } catch {
-    // Ignore
-  }
-}
-
-export async function loadCbrtExams(activeOnly = false): Promise<CbrtExamConfig[]> {
-  const path = 'rank_exams';
-  try {
-    const q = activeOnly
-      ? query(collection(db, path), where('active', '==', true), limit(50))
-      : query(collection(db, path), limit(80));
-    const snap = await getDocs(q);
-    if (snap.empty) {
-      return activeOnly ? DEFAULT_CBRT_EXAMS.filter((e) => e.active) : DEFAULT_CBRT_EXAMS;
-    }
-    const items = snap.docs
-      .map((d) => sanitizeCbrtExamConfig(d.id, d.data()))
-      .sort((a, b) => (b.examDate || '').localeCompare(a.examDate || ''));
-    if (activeOnly) writeCachedRankExams(items);
-    return items;
-  } catch {
-    const cached = readCachedRankExams();
-    return activeOnly ? cached.filter((e) => e.active) : cached;
-  }
-}
-
-export async function saveCbrtExam(exam: CbrtExamConfig): Promise<string> {
-  const docId = sanitizeDocId(exam.id || `exam_${Date.now().toString(36)}`);
-  const path = `rank_exams/${docId}`;
-  const normalized: CbrtExamConfig = {
-    ...exam,
-    id: docId,
-    nameGu: (exam.nameGu || exam.nameEn || 'CBRT Exam').trim().slice(0, 140),
-    nameEn: (exam.nameEn || exam.nameGu || 'CBRT Exam').trim().slice(0, 140),
-  };
-  const payloadJson = JSON.stringify(normalized);
-  if (payloadJson.length > 20000) {
-    throw new Error('પરીક્ષાનો ડેટા ખૂબ મોટો છે.');
-  }
-
-  const docRef = doc(db, 'rank_exams', docId);
-  let exists = false;
-  try {
-    const snap = await getDoc(docRef);
-    exists = snap.exists();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
-
-  try {
-    if (exists) {
-      await updateDoc(docRef, {
-        nameGu: normalized.nameGu,
-        nameEn: normalized.nameEn,
-        active: Boolean(normalized.active),
-        payloadJson,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(docRef, {
-        nameGu: normalized.nameGu,
-        nameEn: normalized.nameEn,
-        active: Boolean(normalized.active),
-        payloadJson,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    return docId;
-  } catch (err) {
-    handleFirestoreError(err, exists ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
-}
-
-export async function deleteCbrtExam(examId: string): Promise<void> {
-  const path = `rank_exams/${examId}`;
-  try {
-    await deleteDoc(doc(db, 'rank_exams', examId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
-}
-
-/**
- * Loads the compact histogram aggregate doc for an exam in 1 SINGLE Firestore read
- * even when 25,000+ students have submitted scores.
- */
-export async function loadCbrtExamStats(examId: string): Promise<CbrtExamStats> {
-  const safeId = sanitizeDocId(examId);
-  try {
-    const snap = await getDoc(doc(db, 'rank_exam_stats', safeId));
-    if (!snap.exists()) return createEmptyExamStats(safeId);
-    return sanitizeCbrtExamStats(safeId, snap.data());
-  } catch {
-    return createEmptyExamStats(safeId);
-  }
-}
-
-export async function submitCbrtRankEntry(input: {
-  examId: string;
-  uid: string;
-  studentName: string;
-  rollMasked: string;
-  category: CbrtCategory;
-  gender: CbrtGender;
-  horizontalCategory: CbrtHorizontalCategory;
-  shiftId: string;
-  responseUrl: string;
-  correct: number;
-  wrong: number;
-  unattempted: number;
-  positiveMarks: number;
-  negativeDeducted: number;
-  rawScore: number;
-  normalizedScore: number;
-}): Promise<{ submissionId: string; stats: CbrtExamStats }> {
-  const safeExamId = sanitizeDocId(input.examId);
-  const safeUid = sanitizeDocId(input.uid);
-  const submissionId = sanitizeDocId(`rs_${safeExamId}_${safeUid}`).slice(0, 128);
-  const subRef = doc(db, 'rank_submissions', submissionId);
-  const statsRef = doc(db, 'rank_exam_stats', safeExamId);
-
-  try {
-    const resultStats = await runTransaction(db, async (tx) => {
-      const [subSnap, statsSnap] = await Promise.all([tx.get(subRef), tx.get(statsRef)]);
-      const prevData = subSnap.exists() ? (subSnap.data() as Record<string, unknown>) : null;
-      const curStats = statsSnap.exists()
-        ? sanitizeCbrtExamStats(safeExamId, statsSnap.data())
-        : createEmptyExamStats(safeExamId);
-
-      const prevEntry = prevData
-        ? {
-            rawScore: Number(prevData.rawScore) || 0,
-            category: (String(prevData.category || 'UR') as CbrtCategory),
-            gender: (String(prevData.gender || 'M') as CbrtGender),
-            shiftId: String(prevData.shiftId || 'shift_1'),
-          }
-        : null;
-
-      const nextStats = applySubmissionToStats(curStats, prevEntry, {
-        rawScore: input.rawScore,
-        category: input.category,
-        gender: input.gender,
-        shiftId: input.shiftId || 'shift_1',
-      });
-
-      const subPayload = {
-        examId: safeExamId,
-        uid: safeUid,
-        studentName: (input.studentName || 'Student').trim().slice(0, 80),
-        rollMasked: (input.rollMasked || '****').trim().slice(0, 20),
-        category: input.category,
-        gender: input.gender,
-        horizontalCategory: input.horizontalCategory,
-        shiftId: (input.shiftId || 'shift_1').trim().slice(0, 32),
-        responseUrl: (input.responseUrl || '').trim().slice(0, 1000),
-        correct: Math.max(0, Math.min(400, Math.round(input.correct))),
-        wrong: Math.max(0, Math.min(400, Math.round(input.wrong))),
-        unattempted: Math.max(0, Math.min(400, Math.round(input.unattempted))),
-        positiveMarks: Math.max(0, Math.min(4000, Number(input.positiveMarks) || 0)),
-        negativeDeducted: Math.max(0, Math.min(2000, Number(input.negativeDeducted) || 0)),
-        rawScore: Math.max(-2000, Math.min(4000, Number(input.rawScore) || 0)),
-        normalizedScore: Math.max(-2000, Math.min(4000, Number(input.normalizedScore) || 0)),
-        updatedAt: serverTimestamp(),
-      };
-
-      if (subSnap.exists()) {
-        tx.update(subRef, subPayload);
-      } else {
-        tx.set(subRef, {
-          ...subPayload,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      tx.set(statsRef, {
-        examId: safeExamId,
-        totalCount: nextStats.totalCount,
-        payloadJson: JSON.stringify(nextStats),
-        updatedAt: serverTimestamp(),
-      });
-
-      return nextStats;
-    });
-
-    return { submissionId, stats: resultStats };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `rank_submissions/${submissionId}`);
-  }
-}
-
-export async function loadMyRankSubmissions(uid: string): Promise<CbrtSubmission[]> {
-  const path = 'rank_submissions';
-  try {
-    const q = query(collection(db, path), where('uid', '==', uid), limit(30));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          examId: String(data.examId || ''),
-          uid: String(data.uid || ''),
-          studentName: String(data.studentName || 'Student'),
-          rollMasked: String(data.rollMasked || '****'),
-          category: String(data.category || 'UR') as CbrtCategory,
-          gender: String(data.gender || 'M') as CbrtGender,
-          horizontalCategory: String(data.horizontalCategory || 'NONE') as CbrtHorizontalCategory,
-          shiftId: String(data.shiftId || 'shift_1'),
-          responseUrl: String(data.responseUrl || ''),
-          correct: Number(data.correct) || 0,
-          wrong: Number(data.wrong) || 0,
-          unattempted: Number(data.unattempted) || 0,
-          positiveMarks: Number(data.positiveMarks) || 0,
-          negativeDeducted: Number(data.negativeDeducted) || 0,
-          rawScore: Number(data.rawScore) || 0,
-          normalizedScore: Number(data.normalizedScore) || 0,
-          createdAt: toIsoMaybe(data.createdAt),
-          updatedAt: toIsoMaybe(data.updatedAt),
-        };
-      })
-      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Admin-only bounded read (max 500 recent rows per fetch) so admin portal stays fast
- * even when an exam crosses 25,000+ total submissions.
- */
-export async function loadRankSubmissionsForAdmin(examId: string, maxRows = 500): Promise<CbrtSubmission[]> {
-  const path = 'rank_submissions';
-  try {
-    const q = query(
-      collection(db, path),
-      where('examId', '==', sanitizeDocId(examId)),
-      limit(Math.max(10, Math.min(1000, maxRows))),
-    );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          examId: String(data.examId || ''),
-          uid: String(data.uid || ''),
-          studentName: String(data.studentName || 'Student'),
-          rollMasked: String(data.rollMasked || '****'),
-          category: String(data.category || 'UR') as CbrtCategory,
-          gender: String(data.gender || 'M') as CbrtGender,
-          horizontalCategory: String(data.horizontalCategory || 'NONE') as CbrtHorizontalCategory,
-          shiftId: String(data.shiftId || 'shift_1'),
-          responseUrl: String(data.responseUrl || ''),
-          correct: Number(data.correct) || 0,
-          wrong: Number(data.wrong) || 0,
-          unattempted: Number(data.unattempted) || 0,
-          positiveMarks: Number(data.positiveMarks) || 0,
-          negativeDeducted: Number(data.negativeDeducted) || 0,
-          rawScore: Number(data.rawScore) || 0,
-          normalizedScore: Number(data.normalizedScore) || 0,
-          createdAt: toIsoMaybe(data.createdAt),
-          updatedAt: toIsoMaybe(data.updatedAt),
-        };
-      })
-      .sort((a, b) => b.rawScore - a.rawScore);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
-}
-
-export async function resetCbrtExamStats(examId: string): Promise<void> {
-  const safeId = sanitizeDocId(examId);
-  const empty = createEmptyExamStats(safeId);
-  try {
-    await setDoc(doc(db, 'rank_exam_stats', safeId), {
-      examId: safeId,
-      totalCount: 0,
-      payloadJson: JSON.stringify(empty),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `rank_exam_stats/${safeId}`);
-  }
-}
-
-

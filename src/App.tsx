@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdminPortal } from './components/AdminPortal';
 import { ArticleDetail } from './components/ArticleDetail';
 import { ArticleFeed } from './components/ArticleFeed';
-import { BharatGyanRankHub } from './components/BharatGyanRankHub';
 import { BoardHub } from './components/BoardHub';
 import { CompetitiveExamsHub } from './components/CompetitiveExamsHub';
 import { ContentThumbnailCard } from './components/ContentThumbnailCard';
@@ -888,16 +887,6 @@ export default function App() {
             isAdmin={isVerifiedAdmin}
             isSignedIn={Boolean(firebaseUser)}
             onNavigatePlans={() => handleNavigate('plans')}
-            onOpenSignIn={() => setSignInOpen(true)}
-          />
-        )}
-
-        {route === 'rank' && (
-          <BharatGyanRankHub
-            lang={lang}
-            firebaseUser={firebaseUser}
-            studentName={profile?.name ?? firebaseUser?.displayName}
-            onBack={() => handleNavigate('landing')}
             onOpenSignIn={() => setSignInOpen(true)}
           />
         )}
